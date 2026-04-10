@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>OSM3D — Drive the World</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -100,6 +100,53 @@
       box-shadow: 0 4px 16px rgba(0,0,0,0.4);
     }
     #error-toast.visible { display: block; }
+
+    /* ── Touch controls ──────────────────────────────────────────────────── */
+    #touch-controls {
+      display: none; /* shown only on touch devices via JS */
+      position: fixed; bottom: 0; left: 0; right: 0;
+      height: 180px;
+      pointer-events: none;
+      z-index: 150;
+    }
+    #touch-controls.visible { display: block; }
+
+    /* Left cluster: steer */
+    .touch-cluster {
+      position: absolute; bottom: 20px;
+      display: flex; gap: 10px;
+      pointer-events: auto;
+    }
+    .left-cluster  { left: 20px; }
+    .right-cluster { right: 20px; flex-direction: column; align-items: center; }
+
+    .touch-btn {
+      width: 72px; height: 72px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.15);
+      border: 2px solid rgba(255,255,255,0.3);
+      color: white; font-size: 28px;
+      display: flex; align-items: center; justify-content: center;
+      user-select: none; -webkit-user-select: none;
+      touch-action: none;
+      cursor: pointer;
+      transition: background 0.1s, transform 0.1s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .touch-btn.active {
+      background: rgba(100, 180, 255, 0.4);
+      border-color: rgba(100, 180, 255, 0.7);
+      transform: scale(0.93);
+    }
+
+    /* Search panel: full-width on small screens */
+    @media (max-width: 480px) {
+      #search-panel {
+        top: 10px; left: 10px; right: 10px;
+        transform: none; min-width: 0; width: auto;
+      }
+      #hud { bottom: 200px; } /* above touch buttons */
+    }
   </style>
 </head>
 <body>
@@ -113,7 +160,7 @@
 
     <div id="hud">
       <div><span id="hud-speed">0</span><span id="hud-kmh"> km/h</span></div>
-      <div class="hud-hint">
+      <div class="hud-hint" id="hud-hint">
         <span>W</span> <span>S</span> accelerate/brake &nbsp;
         <span>A</span> <span>D</span> steer
       </div>
@@ -125,8 +172,27 @@
     </div>
 
     <div id="error-toast"></div>
+
+    <!-- Touch controls (shown only on touch devices) -->
+    <div id="touch-controls">
+      <div class="touch-cluster left-cluster">
+        <div class="touch-btn" id="btn-left">&#9664;</div>
+        <div class="touch-btn" id="btn-right">&#9654;</div>
+      </div>
+      <div class="touch-cluster right-cluster">
+        <div class="touch-btn" id="btn-gas">&#9650;</div>
+        <div class="touch-btn" id="btn-brake">&#9660;</div>
+      </div>
+    </div>
   </div>
 
+  <script>
+    // Swap HUD hint to touch instructions on touch devices
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+      const hint = document.getElementById('hud-hint');
+      if (hint) hint.innerHTML = 'Use the on-screen buttons to drive';
+    }
+  </script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

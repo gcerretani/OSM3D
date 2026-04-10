@@ -1,6 +1,6 @@
 /**
- * Keyboard input handler.
- * Reads WASD and Arrow keys; exposes a `state` object consumed each frame.
+ * Unified input handler for keyboard and touch controls.
+ * Exposes a `state` object consumed each frame by Car.update().
  */
 export class Controls {
   constructor() {
@@ -11,30 +11,94 @@ export class Controls {
       right:    false,
     };
 
-    this._keys = new Set();
+    this._keys   = new Set();
+    this._touch  = { forward: false, backward: false, left: false, right: false };
 
+    this._setupKeyboard();
+    this._setupTouch();
+  }
+
+  // ── Keyboard ─────────────────────────────────────────────────────────────
+
+  _setupKeyboard() {
     window.addEventListener('keydown', (e) => {
       this._keys.add(e.code);
-      // Prevent page scrolling on arrow keys and space
       if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) {
         e.preventDefault();
       }
     });
-
-    window.addEventListener('keyup', (e) => {
-      this._keys.delete(e.code);
-    });
-
-    // Release all keys when the window loses focus (alt-tab, etc.)
+    window.addEventListener('keyup',  (e) => this._keys.delete(e.code));
+    // Release all keys when window loses focus (alt-tab, etc.)
     window.addEventListener('blur', () => this._keys.clear());
   }
 
-  /** Call once per frame to sync state from key set. */
+  // ── Touch ─────────────────────────────────────────────────────────────────
+
+  _setupTouch() {
+    // Detect touch device and show the virtual controls
+    const hasTouchScreen =
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0;
+
+    if (hasTouchScreen) {
+      const el = document.getElementById('touch-controls');
+      if (el) el.classList.add('visible');
+    }
+
+    // Map button id → state key
+    const BTN_MAP = {
+      'btn-left':  'left',
+      'btn-right': 'right',
+      'btn-gas':   'forward',
+      'btn-brake': 'backward',
+    };
+
+    for (const [id, action] of Object.entries(BTN_MAP)) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      this._bindTouchBtn(btn, action);
+    }
+  }
+
+  /**
+   * Bind pointer events to a single touch button.
+   * Using Pointer Events (not Touch Events) because they handle
+   * mouse, touch and stylus uniformly and support pointer capture.
+   */
+  _bindTouchBtn(btn, action) {
+    // Track how many pointers are currently pressing this button
+    const activePointers = new Set();
+
+    const press = (e) => {
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId); // keep tracking even if finger slides off
+      activePointers.add(e.pointerId);
+      this._touch[action] = true;
+      btn.classList.add('active');
+    };
+
+    const release = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        this._touch[action] = false;
+        btn.classList.remove('active');
+      }
+    };
+
+    btn.addEventListener('pointerdown',   press);
+    btn.addEventListener('pointerup',     release);
+    btn.addEventListener('pointercancel', release);
+  }
+
+  // ── Per-frame update ──────────────────────────────────────────────────────
+
+  /** Merge keyboard + touch state. Call once per frame. */
   update() {
     const k = this._keys;
-    this.state.forward  = k.has('KeyW') || k.has('ArrowUp');
-    this.state.backward = k.has('KeyS') || k.has('ArrowDown');
-    this.state.left     = k.has('KeyA') || k.has('ArrowLeft');
-    this.state.right    = k.has('KeyD') || k.has('ArrowRight');
+    const t = this._touch;
+    this.state.forward  = k.has('KeyW') || k.has('ArrowUp')    || t.forward;
+    this.state.backward = k.has('KeyS') || k.has('ArrowDown')  || t.backward;
+    this.state.left     = k.has('KeyA') || k.has('ArrowLeft')  || t.left;
+    this.state.right    = k.has('KeyD') || k.has('ArrowRight') || t.right;
   }
 }
