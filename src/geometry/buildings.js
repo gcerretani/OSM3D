@@ -2,36 +2,71 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_BUILDING_HEIGHT } from '../constants.js';
 
-const WALL_COLOR = 0xd4c5a9;
-const ROOF_COLOR = 0xa89070;
+// ── Default colours by building type ─────────────────────────────────────────
+// [wallHex, roofHex]
+const TYPE_COLORS = {
+  apartments:    [0xd4c5a9, 0x9c7a5a],
+  residential:   [0xd4c5a9, 0x9c7a5a],
+  house:         [0xddd0b8, 0xa07850],
+  detached:      [0xddd0b8, 0xa07850],
+  terrace:       [0xd4c5a9, 0x9c7a5a],
+  commercial:    [0xbcccdc, 0x6688aa],
+  retail:        [0xc8d4e0, 0x7799bb],
+  office:        [0xb0c4d8, 0x5577aa],
+  industrial:    [0xb8bec4, 0x7a8088],
+  warehouse:     [0xc0c4c8, 0x808488],
+  church:        [0xe0d8c8, 0x887060],
+  cathedral:     [0xe0d8c8, 0x887060],
+  chapel:        [0xe0d8c8, 0x887060],
+  school:        [0xd8d0b8, 0x907858],
+  university:    [0xd8d0b8, 0x907858],
+  hospital:      [0xe8e8e8, 0xaaaaaa],
+  hotel:         [0xd0c8b8, 0x886644],
+  garage:        [0xb8bec4, 0x7a8088],
+  parking:       [0xb4b8bc, 0x787c80],
+  yes:           [0xd4c5a9, 0x9c7a5a], // generic building=yes
+  default:       [0xd4c5a9, 0x9c7a5a],
+};
+
+// ── Material colours by building material (OSM building:material tag) ─────────
+const MAT_COLORS = {
+  brick:     [0xcc8855, 0x994433],
+  stone:     [0xb8b0a0, 0x887860],
+  concrete:  [0xb0b4b8, 0x888c90],
+  glass:     [0xaaccee, 0x6699bb],
+  metal:     [0xb0b8c0, 0x787e84],
+  wood:      [0xc8a870, 0x906040],
+  plaster:   [0xe0d8cc, 0xa89878],
+};
 
 /**
- * Build a merged building mesh (walls + roofs) from parsed OSM buildings.
- * Returns a THREE.Group with two child Meshes (walls, roofs).
+ * Build building meshes from parsed OSM data.
+ * Returns a THREE.Group containing wall and roof meshes.
+ * Uses manual quad generation to avoid ExtrudeGeometry coordinate issues.
  */
 export function buildBuildingMesh(buildings, proj) {
+  // We build two merged meshes: walls and roofs, both with vertex colors.
   const wallGeos = [];
   const roofGeos = [];
 
   for (const bldg of buildings) {
     try {
-      const { walls, roof } = buildSingle(bldg, proj);
-      if (walls) wallGeos.push(walls);
-      if (roof)  roofGeos.push(roof);
-    } catch (err) {
-      // Skip degenerate polygons silently
+      const result = buildSingle(bldg, proj);
+      if (result.walls) wallGeos.push(result.walls);
+      if (result.roof)  roofGeos.push(result.roof);
+    } catch {
+      // skip degenerate buildings
     }
   }
 
   const group = new THREE.Group();
+  const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   if (wallGeos.length > 0) {
     const merged = mergeGeometries(wallGeos, false);
     wallGeos.forEach(g => g.dispose());
-    const mesh = new THREE.Mesh(
-      merged,
-      new THREE.MeshLambertMaterial({ color: WALL_COLOR }),
-    );
+    const mesh = new THREE.Mesh(merged, wallMat);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -39,10 +74,7 @@ export function buildBuildingMesh(buildings, proj) {
   if (roofGeos.length > 0) {
     const merged = mergeGeometries(roofGeos, false);
     roofGeos.forEach(g => g.dispose());
-    const mesh = new THREE.Mesh(
-      merged,
-      new THREE.MeshLambertMaterial({ color: ROOF_COLOR }),
-    );
+    const mesh = new THREE.Mesh(merged, roofMat);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -55,47 +87,114 @@ export function buildBuildingMesh(buildings, proj) {
 function buildSingle(bldg, proj) {
   const height = bldg.height || DEFAULT_BUILDING_HEIGHT;
 
-  // Project outer ring
+  const [defaultWall, defaultRoof] = resolveColors(bldg);
+  const wCol = parseColor(bldg.wallColor, defaultWall);
+  const rCol = parseColor(bldg.roofColor, defaultRoof);
+
   const outer = projectRing(bldg.nodes, proj);
   if (outer.length < 3) return {};
 
-  // Build Three.js Shape in XZ-mapped to XY (Shape uses X/Y)
-  const shape = ringToShape(outer);
+  // ── Walls ─────────────────────────────────────────────────────────────────
+  // Build vertical quads for each edge of every ring (outer + holes)
+  const rings = [outer, ...(bldg.holes || []).map(h => projectRing(h, proj)).filter(r => r.length >= 3)];
 
-  // Ensure counter-clockwise (Three.js outer ring convention)
-  const vec2outer = outer.map(p => new THREE.Vector2(p.x, p.z));
-  if (THREE.ShapeUtils.isClockWise(vec2outer)) {
-    shape.curves.reverse();
-    shape.autoClose = true;
-  }
+  const wallPos  = [];
+  const wallNrm  = [];
+  const wallCol  = [];
+  const wallIdx  = [];
 
-  // Holes (inner rings — must be opposite winding)
-  for (const holeNodes of (bldg.holes || [])) {
-    const hring = projectRing(holeNodes, proj);
-    if (hring.length < 3) continue;
+  for (const ring of rings) {
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % n];
 
-    const holePath = ringToPath(hring);
-    const vec2hole = hring.map(p => new THREE.Vector2(p.x, p.z));
-    if (!THREE.ShapeUtils.isClockWise(vec2hole)) {
-      holePath.curves.reverse();
+      // Edge direction and outward normal (in XZ plane)
+      const ex = b.x - a.x, ez = b.z - a.z;
+      const len = Math.sqrt(ex*ex + ez*ez) || 1;
+      const nx = ez / len, nz = -ex / len; // perpendicular, pointing outward for CCW ring
+
+      const base = wallPos.length / 3;
+      // 4 verts: a-bottom, b-bottom, b-top, a-top
+      wallPos.push(
+        a.x, 0,      a.z,
+        b.x, 0,      b.z,
+        b.x, height, b.z,
+        a.x, height, a.z,
+      );
+      for (let v = 0; v < 4; v++) {
+        wallNrm.push(nx, 0, nz);
+        wallCol.push(wCol.r, wCol.g, wCol.b);
+      }
+      wallIdx.push(base, base+1, base+2,  base, base+2, base+3);
     }
-    shape.holes.push(holePath);
   }
 
-  // ExtrudeGeometry extrudes along +Z; we rotate -90° around X to get +Y extrusion
-  const extrudeSettings = { depth: height, bevelEnabled: false };
-  const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-  geo.rotateX(-Math.PI / 2);
+  const wallGeo = new THREE.BufferGeometry();
+  wallGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(wallPos), 3));
+  wallGeo.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(wallNrm), 3));
+  wallGeo.setAttribute('color',    new THREE.BufferAttribute(new Float32Array(wallCol), 3));
+  wallGeo.setIndex(wallIdx);
 
-  // ExtrudeGeometry has 2 groups: 0 = lateral walls, 1 = caps (bottom + top)
-  const walls = extractGroup(geo, 0);
-  const roof  = extractGroup(geo, 1);
-  geo.dispose();
+  // ── Roof ──────────────────────────────────────────────────────────────────
+  // Use ShapeGeometry: map (scene.x, -scene.z) → shape (x, y)
+  // After rotateX(-π/2): shape (x, y, 0) → world (x, 0, -y) = (x, 0, scene.z) ✓
+  // Normal (0,0,1) → (0,1,0) pointing up ✓
+  const shape = new THREE.Shape(outer.map(p => new THREE.Vector2(p.x, -p.z)));
 
-  return { walls, roof };
+  // Holes
+  for (const holeNodes of (bldg.holes || [])) {
+    const hr = projectRing(holeNodes, proj);
+    if (hr.length < 3) continue;
+    shape.holes.push(new THREE.Path(hr.map(p => new THREE.Vector2(p.x, -p.z))));
+  }
+
+  const roofGeo = new THREE.ShapeGeometry(shape);
+  roofGeo.rotateX(-Math.PI / 2);
+  roofGeo.translate(0, height, 0);
+
+  // Add vertex colors to roof
+  const roofCount = roofGeo.attributes.position.count;
+  const roofColArr = new Float32Array(roofCount * 3);
+  for (let i = 0; i < roofCount; i++) {
+    roofColArr[i*3]   = rCol.r;
+    roofColArr[i*3+1] = rCol.g;
+    roofColArr[i*3+2] = rCol.b;
+  }
+  roofGeo.setAttribute('color', new THREE.BufferAttribute(roofColArr, 3));
+
+  return { walls: wallGeo, roof: roofGeo };
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Colour resolution ─────────────────────────────────────────────────────────
+
+function resolveColors(bldg) {
+  // 1. OSM building:material overrides type defaults
+  if (bldg.buildingMat) {
+    const mc = MAT_COLORS[bldg.buildingMat.toLowerCase()];
+    if (mc) return mc;
+  }
+  // 2. Building type
+  const type = (bldg.buildingType || 'default').toLowerCase();
+  return TYPE_COLORS[type] || TYPE_COLORS.default;
+}
+
+/**
+ * Parse an OSM color string (hex #RRGGBB, CSS name, or null for default).
+ * Falls back to the provided hex default.
+ */
+function parseColor(osmStr, defaultHex) {
+  if (osmStr) {
+    try {
+      // THREE.Color accepts CSS color strings and #RGB / #RRGGBB
+      const c = new THREE.Color(osmStr);
+      return c; // already normalised 0-1
+    } catch { /* fall through */ }
+  }
+  return new THREE.Color(defaultHex);
+}
+
+// ── Geometry helpers ──────────────────────────────────────────────────────────
 
 function projectRing(nodes, proj) {
   const result = [];
@@ -105,64 +204,10 @@ function projectRing(nodes, proj) {
     if (!isFinite(p.x) || !isFinite(p.z)) continue;
     result.push(p);
   }
-  // Remove closing duplicate vertex (OSM ways repeat first node at end)
+  // Remove closing duplicate vertex
   if (result.length >= 2) {
-    const first = result[0], last = result[result.length - 1];
-    const dx = last.x - first.x, dz = last.z - first.z;
-    if (dx*dx + dz*dz < 0.0001) result.pop();
+    const f = result[0], l = result[result.length - 1];
+    if ((l.x-f.x)**2 + (l.z-f.z)**2 < 0.0001) result.pop();
   }
   return result;
-}
-
-function ringToShape(ring) {
-  const shape = new THREE.Shape();
-  shape.moveTo(ring[0].x, ring[0].z);
-  for (let i = 1; i < ring.length; i++) shape.lineTo(ring[i].x, ring[i].z);
-  shape.closePath();
-  return shape;
-}
-
-function ringToPath(ring) {
-  const path = new THREE.Path();
-  path.moveTo(ring[0].x, ring[0].z);
-  for (let i = 1; i < ring.length; i++) path.lineTo(ring[i].x, ring[i].z);
-  path.closePath();
-  return path;
-}
-
-/**
- * Extract one material group from an ExtrudeGeometry into a new BufferGeometry.
- * This avoids the need for multi-material meshes while still splitting walls/roof.
- */
-function extractGroup(geo, groupIndex) {
-  const groups = geo.groups;
-  if (!groups || !groups[groupIndex]) return null;
-
-  const grp    = groups[groupIndex];
-  const srcPos = geo.attributes.position;
-  const srcNrm = geo.attributes.normal;
-  const srcIdx = geo.index;
-
-  const positions = [];
-  const normals   = [];
-  const indices   = [];
-  const vertMap   = new Map();
-
-  for (let i = grp.start; i < grp.start + grp.count; i++) {
-    const vi = srcIdx.getX(i);
-    if (!vertMap.has(vi)) {
-      vertMap.set(vi, positions.length / 3);
-      positions.push(srcPos.getX(vi), srcPos.getY(vi), srcPos.getZ(vi));
-      normals.push(  srcNrm.getX(vi), srcNrm.getY(vi), srcNrm.getZ(vi));
-    }
-    indices.push(vertMap.get(vi));
-  }
-
-  if (positions.length === 0) return null;
-
-  const newGeo = new THREE.BufferGeometry();
-  newGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-  newGeo.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(normals),   3));
-  newGeo.setIndex(indices);
-  return newGeo;
 }

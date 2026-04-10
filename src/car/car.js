@@ -58,8 +58,11 @@ export class Car {
     if (Math.abs(this.speed) < 0.04) this.speed = 0;
 
     // 5. Steering — move wheel toward target angle
-    const targetWheelAngle = input.left  ? -STEER_MAX_ANGLE
-                           : input.right ?  STEER_MAX_ANGLE
+    // Increasing angle = CCW from above = turning left, so:
+    //   left  → positive wheelAngle → angle increases → turns left  ✓
+    //   right → negative wheelAngle → angle decreases → turns right ✓
+    const targetWheelAngle = input.left  ?  STEER_MAX_ANGLE
+                           : input.right ? -STEER_MAX_ANGLE
                            : 0;
 
     const delta    = targetWheelAngle - this.wheelAngle;

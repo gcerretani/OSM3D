@@ -58,10 +58,15 @@ export function parseOSMData(osmJson) {
         const nodes = resolveNodes(el.nodes, nodeMap);
         if (nodes.length >= 3) {
           buildings.push({
-            id:     el.id,
-            height: extractHeight(tags),
+            id:           el.id,
+            height:       extractHeight(tags),
+            buildingType: tags.building,
+            wallColor:    tags['building:colour'] || tags['building:color'] || null,
+            roofColor:    tags['roof:colour']     || tags['roof:color']     || null,
+            roofMaterial: tags['roof:material']   || null,
+            buildingMat:  tags['building:material'] || null,
             nodes,
-            holes:  [],
+            holes: [],
           });
         }
       }
@@ -86,9 +91,15 @@ export function parseOSMData(osmJson) {
       if (outerWays.length > 0) {
         const outerRing = stitchRings(outerWays);
         if (outerRing && outerRing.length >= 3) {
+          const rt = el.tags;
           buildings.push({
-            id:     el.id,
-            height: extractHeight(el.tags),
+            id:           el.id,
+            height:       extractHeight(rt),
+            buildingType: rt.building,
+            wallColor:    rt['building:colour'] || rt['building:color'] || null,
+            roofColor:    rt['roof:colour']     || rt['roof:color']     || null,
+            roofMaterial: rt['roof:material']   || null,
+            buildingMat:  rt['building:material'] || null,
             nodes:  outerRing,
             holes:  innerWays
               .map(w => stitchRings([w]))
