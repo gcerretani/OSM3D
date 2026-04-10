@@ -1,0 +1,177 @@
+/**
+ * Parse a raw Overpass API JSON response into structured road and building data.
+ *
+ * Returns: { roads: Road[], buildings: Building[] }
+ *
+ * Road:     { id, highway, name, oneway, nodes: [{lat, lon}] }
+ * Building: { id, height, nodes: [{lat, lon}], holes: [{lat, lon}][] }
+ */
+
+// Highway values that are not useful for driving
+const IGNORED_HIGHWAY = new Set([
+  'footway', 'steps', 'elevator', 'corridor',
+  'proposed', 'construction', 'abandoned',
+  'platform', 'raceway', 'escape', 'bus_guideway',
+]);
+
+export function parseOSMData(osmJson) {
+  if (!osmJson?.elements) return { roads: [], buildings: [] };
+
+  // 1. Build a node lookup map: id → {lat, lon}
+  const nodeMap = new Map();
+  for (const el of osmJson.elements) {
+    if (el.type === 'node' && el.lat !== undefined) {
+      nodeMap.set(el.id, { lat: el.lat, lon: el.lon });
+    }
+  }
+
+  // 2. Build a way lookup map: id → way (for relation members)
+  const wayMap = new Map();
+  for (const el of osmJson.elements) {
+    if (el.type === 'way') wayMap.set(el.id, el);
+  }
+
+  const roads     = [];
+  const buildings = [];
+
+  for (const el of osmJson.elements) {
+    if (el.type === 'way') {
+      const tags = el.tags || {};
+
+      // --- Roads ---
+      if (tags.highway && !IGNORED_HIGHWAY.has(tags.highway)) {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 2) {
+          roads.push({
+            id:      el.id,
+            highway: tags.highway,
+            name:    tags.name || null,
+            oneway:  tags.oneway === 'yes',
+            width:   parseFloat(tags.width) || null,
+            nodes,
+          });
+        }
+      }
+
+      // --- Simple (non-multipolygon) buildings ---
+      if (tags.building && !tags['type']) {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 3) {
+          buildings.push({
+            id:     el.id,
+            height: extractHeight(tags),
+            nodes,
+            holes:  [],
+          });
+        }
+      }
+    }
+
+    // --- Multipolygon buildings (relations) ---
+    if (el.type === 'relation' && el.tags?.building) {
+      const outerWays = [];
+      const innerWays = [];
+
+      for (const member of el.members || []) {
+        if (member.type !== 'way') continue;
+        const way = wayMap.get(member.ref);
+        if (!way) continue;
+        const nodes = resolveNodes(way.nodes, nodeMap);
+        if (nodes.length < 2) continue;
+
+        if (member.role === 'outer') outerWays.push(nodes);
+        else if (member.role === 'inner') innerWays.push(nodes);
+      }
+
+      if (outerWays.length > 0) {
+        const outerRing = stitchRings(outerWays);
+        if (outerRing && outerRing.length >= 3) {
+          buildings.push({
+            id:     el.id,
+            height: extractHeight(el.tags),
+            nodes:  outerRing,
+            holes:  innerWays
+              .map(w => stitchRings([w]))
+              .filter(r => r && r.length >= 3),
+          });
+        }
+      }
+    }
+  }
+
+  return { roads, buildings };
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+function resolveNodes(nodeIds, nodeMap) {
+  if (!nodeIds) return [];
+  const result = [];
+  for (const id of nodeIds) {
+    const node = nodeMap.get(id);
+    if (node) result.push(node);
+  }
+  return result;
+}
+
+function extractHeight(tags) {
+  if (tags.height) {
+    const h = parseFloat(tags.height);
+    if (isFinite(h) && h > 0) return h;
+  }
+  if (tags['building:levels']) {
+    const lvl = parseInt(tags['building:levels']);
+    if (isFinite(lvl) && lvl > 0) return lvl * 3.5;
+  }
+  if (tags.levels) {
+    const lvl = parseInt(tags.levels);
+    if (isFinite(lvl) && lvl > 0) return lvl * 3.5;
+  }
+  return 10; // default 10 m
+}
+
+/**
+ * Stitch an array of node-arrays (way segments) into a single closed ring.
+ * Handles the common case where a multipolygon outer boundary is split across
+ * multiple ways.
+ */
+function stitchRings(waySegments) {
+  if (waySegments.length === 0) return null;
+  if (waySegments.length === 1) return waySegments[0];
+
+  const chain    = [...waySegments[0]];
+  const remaining = waySegments.slice(1);
+  const EPS      = 1e-6; // degrees ≈ 0.1 m
+
+  while (remaining.length > 0) {
+    const tail = chain[chain.length - 1];
+    let found  = false;
+
+    for (let i = 0; i < remaining.length; i++) {
+      const seg = remaining[i];
+      const head = seg[0];
+      const end  = seg[seg.length - 1];
+
+      if (close(tail, head, EPS)) {
+        chain.push(...seg.slice(1));
+        remaining.splice(i, 1);
+        found = true;
+        break;
+      }
+      if (close(tail, end, EPS)) {
+        chain.push(...[...seg].reverse().slice(1));
+        remaining.splice(i, 1);
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) break; // Cannot extend chain further
+  }
+
+  return chain.length >= 3 ? chain : null;
+}
+
+function close(a, b, eps) {
+  return Math.abs(a.lat - b.lat) < eps && Math.abs(a.lon - b.lon) < eps;
+}
