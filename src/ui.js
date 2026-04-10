@@ -1,27 +1,26 @@
 import { NOMINATIM_URL } from './constants.js';
 
 /**
- * Initialise the search panel, HUD, loading overlay and error toast.
+ * Initialise search panel, HUD, GPS button, loading overlay and error toast.
  *
- * @param {Function} onLoadArea  Called with (lat: number, lng: number)
- * @returns {{ updateHUD, showLoading, hideLoading }}
+ * @param {Function} onLoadArea  Called with (lat, lng)
+ * @returns {{ updateHUD, showLoading, hideLoading, showError }}
  */
 export function initUI(onLoadArea) {
   const searchInput = document.getElementById('search-input');
   const searchBtn   = document.getElementById('search-btn');
+  const gpsBtn      = document.getElementById('gps-btn');
   const loadingEl   = document.getElementById('loading-overlay');
   const loadingText = document.getElementById('loading-text');
   const errorToast  = document.getElementById('error-toast');
   const hudSpeed    = document.getElementById('hud-speed');
   const areaName    = document.getElementById('area-name');
 
-  // ── Search ──────────────────────────────────────────────────────────────
+  // ── Search by text ────────────────────────────────────────────────────────
   async function doSearch() {
     const query = searchInput.value.trim();
     if (!query) return;
-
     showLoading('Searching…');
-
     try {
       const url = `${NOMINATIM_URL}?q=${encodeURIComponent(query)}&format=json&limit=1`;
       const res  = await fetch(url, {
@@ -31,33 +30,69 @@ export function initUI(onLoadArea) {
         },
       });
       const results = await res.json();
-
       if (!results.length) {
         showError('Location not found. Try a more specific search.');
         hideLoading();
         return;
       }
-
       const { lat, lon, display_name } = results[0];
       showLoading('Loading OSM data…');
-      await onLoadArea(parseFloat(lat), parseFloat(lon), display_name);
-
-      areaName.textContent = display_name.split(',').slice(0, 2).join(', ');
-      areaName.style.display = 'block';
+      await onLoadArea(parseFloat(lat), parseFloat(lon));
+      setAreaName(display_name.split(',').slice(0, 2).join(', '));
     } catch (err) {
       console.error(err);
-      showError('Error loading area: ' + err.message);
+      showError('Error: ' + err.message);
     } finally {
       hideLoading();
     }
   }
 
   searchBtn.addEventListener('click', doSearch);
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') doSearch();
-  });
+  searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 
-  // ── Public API ───────────────────────────────────────────────────────────
+  // ── GPS (current position) ─────────────────────────────────────────────────
+  if (gpsBtn) {
+    gpsBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        showError('Geolocation is not supported by this browser.');
+        return;
+      }
+
+      // Visual feedback while waiting
+      gpsBtn.classList.add('locating');
+      showLoading('Getting GPS position…');
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          try {
+            showLoading('Loading OSM data…');
+            await onLoadArea(latitude, longitude);
+            const acc = accuracy < 100 ? ` (±${Math.round(accuracy)} m)` : '';
+            setAreaName(`📍 ${latitude.toFixed(5)}, ${longitude.toFixed(5)}${acc}`);
+          } catch (err) {
+            showError('Error loading area: ' + err.message);
+          } finally {
+            gpsBtn.classList.remove('locating');
+            hideLoading();
+          }
+        },
+        (err) => {
+          gpsBtn.classList.remove('locating');
+          hideLoading();
+          const msgs = {
+            1: 'GPS denied. Allow location access and try again.',
+            2: 'GPS position unavailable.',
+            3: 'GPS request timed out.',
+          };
+          showError(msgs[err.code] || 'GPS error: ' + err.message);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+      );
+    });
+  }
+
+  // ── Public API ────────────────────────────────────────────────────────────
   function showLoading(text = 'Loading…') {
     loadingText.textContent = text;
     loadingEl.classList.add('visible');
@@ -75,9 +110,13 @@ export function initUI(onLoadArea) {
     errorTimer = setTimeout(() => errorToast.classList.remove('visible'), 5000);
   }
 
+  function setAreaName(text) {
+    areaName.textContent = text;
+    areaName.style.display = 'block';
+  }
+
   function updateHUD(carState) {
-    const kmh = Math.abs(Math.round(carState.speed * 3.6));
-    hudSpeed.textContent = kmh;
+    hudSpeed.textContent = Math.abs(Math.round(carState.speed * 3.6));
   }
 
   return { updateHUD, showLoading, hideLoading, showError };

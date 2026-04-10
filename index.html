@@ -12,6 +12,7 @@
     #ui-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 100; }
     #ui-overlay > * { pointer-events: auto; }
 
+    /* ── Search panel ──────────────────────────────────────────────────────── */
     #search-panel {
       position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
       background: rgba(10, 10, 20, 0.82);
@@ -40,10 +41,28 @@
       border: none; border-radius: 6px;
       cursor: pointer; font-size: 14px; font-weight: 600;
       transition: background 0.15s;
+      white-space: nowrap;
     }
-    #search-btn:hover { background: #4080f0; }
+    #search-btn:hover  { background: #4080f0; }
     #search-btn:active { background: #1a55cc; }
 
+    /* GPS button */
+    #gps-btn {
+      width: 36px; height: 36px; flex-shrink: 0;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px; cursor: pointer;
+      color: white; display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s, color 0.15s;
+      padding: 0;
+    }
+    #gps-btn:hover  { background: rgba(100,200,100,0.25); border-color: rgba(100,200,100,0.5); }
+    #gps-btn:active { background: rgba(60,160,60,0.4); }
+    #gps-btn.locating { color: #6f6; border-color: #6f6; animation: pulse 1s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+    #gps-btn svg { width: 18px; height: 18px; }
+
+    /* ── HUD ───────────────────────────────────────────────────────────────── */
     #hud {
       position: fixed; bottom: 24px; left: 24px;
       background: rgba(10, 10, 20, 0.78);
@@ -56,19 +75,43 @@
       line-height: 1.8;
     }
     #hud-speed { font-size: 22px; font-weight: bold; color: #7ecfff; }
-    #hud-kmh { font-size: 11px; color: #aaa; margin-left: 2px; }
-    .hud-hint { margin-top: 6px; font-size: 11px; color: #888; }
+    #hud-kmh   { font-size: 11px; color: #aaa; margin-left: 2px; }
+    .hud-hint  { margin-top: 6px; font-size: 11px; color: #888; }
     .hud-hint span { color: #bbb; background: rgba(255,255,255,0.1); padding: 1px 5px; border-radius: 3px; }
 
+    /* ── Zoom controls ─────────────────────────────────────────────────────── */
+    #zoom-controls {
+      position: fixed; bottom: 24px; right: 24px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .zoom-btn {
+      width: 42px; height: 42px;
+      background: rgba(10,10,20,0.78);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      color: white; font-size: 22px; font-weight: 300;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      user-select: none; -webkit-user-select: none;
+      touch-action: none;
+      transition: background 0.12s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .zoom-btn:hover  { background: rgba(60,100,180,0.5); }
+    .zoom-btn:active { background: rgba(60,100,180,0.8); transform: scale(0.94); }
+
+    /* ── Area name badge ───────────────────────────────────────────────────── */
     #area-name {
       position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
       background: rgba(10,10,20,0.7); color: #cce4ff;
       padding: 5px 14px; border-radius: 20px;
       font-family: system-ui, sans-serif; font-size: 12px;
       border: 1px solid rgba(100,160,255,0.2);
-      white-space: nowrap; display: none;
+      white-space: nowrap; display: none; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
     }
 
+    /* ── Loading overlay ───────────────────────────────────────────────────── */
     #loading-overlay {
       display: none; position: fixed; inset: 0;
       background: rgba(5, 5, 15, 0.75);
@@ -88,22 +131,22 @@
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-
     #loading-text { font-size: 16px; color: rgba(255,255,255,0.85); }
 
+    /* ── Error toast ───────────────────────────────────────────────────────── */
     #error-toast {
-      display: none; position: fixed; bottom: 24px; right: 24px;
+      display: none; position: fixed; bottom: 24px; right: 80px;
       background: rgba(200, 50, 50, 0.9); color: white;
       padding: 12px 18px; border-radius: 8px;
       font-family: system-ui, sans-serif; font-size: 13px;
-      max-width: 320px; z-index: 300;
+      max-width: 300px; z-index: 300;
       box-shadow: 0 4px 16px rgba(0,0,0,0.4);
     }
     #error-toast.visible { display: block; }
 
-    /* ── Touch controls ──────────────────────────────────────────────────── */
+    /* ── Touch drive controls ──────────────────────────────────────────────── */
     #touch-controls {
-      display: none; /* shown only on touch devices via JS */
+      display: none;
       position: fixed; bottom: 0; left: 0; right: 0;
       height: 180px;
       pointer-events: none;
@@ -111,14 +154,13 @@
     }
     #touch-controls.visible { display: block; }
 
-    /* Left cluster: steer */
     .touch-cluster {
       position: absolute; bottom: 20px;
       display: flex; gap: 10px;
       pointer-events: auto;
     }
     .left-cluster  { left: 20px; }
-    .right-cluster { right: 20px; flex-direction: column; align-items: center; }
+    .right-cluster { right: 80px; flex-direction: column; align-items: center; }
 
     .touch-btn {
       width: 72px; height: 72px;
@@ -128,8 +170,7 @@
       color: white; font-size: 28px;
       display: flex; align-items: center; justify-content: center;
       user-select: none; -webkit-user-select: none;
-      touch-action: none;
-      cursor: pointer;
+      touch-action: none; cursor: pointer;
       transition: background 0.1s, transform 0.1s;
       -webkit-tap-highlight-color: transparent;
     }
@@ -139,41 +180,71 @@
       transform: scale(0.93);
     }
 
-    /* Search panel: full-width on small screens */
+    /* ── Responsive ─────────────────────────────────────────────────────────── */
     @media (max-width: 480px) {
       #search-panel {
         top: 10px; left: 10px; right: 10px;
-        transform: none; min-width: 0; width: auto;
+        transform: none; min-width: 0;
       }
-      #hud { bottom: 200px; } /* above touch buttons */
+      #hud      { bottom: 200px; }
+      #area-name { top: 62px; }
+      #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
+      #zoom-controls { bottom: 100px; }
+      .right-cluster { right: 86px; }
     }
   </style>
 </head>
 <body>
   <div id="ui-overlay">
+
+    <!-- Search bar + GPS button -->
     <div id="search-panel">
-      <input id="search-input" type="text" placeholder="Search a city or place… (e.g. Rome, Tokyo)" autocomplete="off" />
+      <input id="search-input" type="text"
+        placeholder="Search a city or place… (e.g. Rome, Tokyo)"
+        autocomplete="off" />
       <button id="search-btn">Go</button>
+      <button id="gps-btn" title="Use my current location">
+        <!-- Crosshair / location icon -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="6"/>
+          <line x1="12" y1="2"  x2="12" y2="6"/>
+          <line x1="12" y1="18" x2="12" y2="22"/>
+          <line x1="2"  y1="12" x2="6"  y2="12"/>
+          <line x1="18" y1="12" x2="22" y2="12"/>
+          <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
     </div>
 
+    <!-- Area name badge -->
     <div id="area-name"></div>
 
+    <!-- Speed HUD -->
     <div id="hud">
       <div><span id="hud-speed">0</span><span id="hud-kmh"> km/h</span></div>
       <div class="hud-hint" id="hud-hint">
-        <span>W</span> <span>S</span> accelerate/brake &nbsp;
-        <span>A</span> <span>D</span> steer
+        <span>W</span><span>S</span> accel/brake &nbsp;
+        <span>A</span><span>D</span> steer &nbsp;
+        <span>scroll</span> zoom
       </div>
     </div>
 
+    <!-- Zoom +/- buttons (bottom-right, always visible) -->
+    <div id="zoom-controls">
+      <button class="zoom-btn" id="btn-zoom-in"  title="Zoom in">+</button>
+      <button class="zoom-btn" id="btn-zoom-out" title="Zoom out">−</button>
+    </div>
+
+    <!-- Loading overlay -->
     <div id="loading-overlay">
       <div class="spinner"></div>
       <div id="loading-text">Loading OSM data…</div>
     </div>
 
+    <!-- Error toast -->
     <div id="error-toast"></div>
 
-    <!-- Touch controls (shown only on touch devices) -->
+    <!-- Touch drive controls (shown only on touch devices) -->
     <div id="touch-controls">
       <div class="touch-cluster left-cluster">
         <div class="touch-btn" id="btn-left">&#9664;</div>
@@ -184,13 +255,13 @@
         <div class="touch-btn" id="btn-brake">&#9660;</div>
       </div>
     </div>
+
   </div>
 
   <script>
-    // Swap HUD hint to touch instructions on touch devices
     if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
       const hint = document.getElementById('hud-hint');
-      if (hint) hint.innerHTML = 'Use the on-screen buttons to drive';
+      if (hint) hint.innerHTML = 'Buttons to drive &nbsp;·&nbsp; Pinch to zoom';
     }
   </script>
   <script type="module" src="/src/main.js"></script>

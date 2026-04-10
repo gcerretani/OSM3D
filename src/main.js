@@ -35,6 +35,42 @@ window.addEventListener('resize', () => {
   camera.threeCamera.updateProjectionMatrix();
 });
 
+// ── Scroll-wheel zoom (desktop) ───────────────────────────────────────────────
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  // deltaY > 0 = scroll down = zoom out (increase factor), <0 = zoom in
+  camera.adjustZoom(e.deltaY * 0.0012);
+}, { passive: false });
+
+// ── Pinch zoom (mobile) ───────────────────────────────────────────────────────
+let pinchStartDist = 0;
+let pinchStartZoom = 1;
+
+renderer.domElement.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2) {
+    pinchStartDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY,
+    );
+    pinchStartZoom = camera.zoomFactor;
+  }
+}, { passive: true });
+
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (e.touches.length !== 2) return;
+  e.preventDefault();
+  const dist = Math.hypot(
+    e.touches[0].clientX - e.touches[1].clientX,
+    e.touches[0].clientY - e.touches[1].clientY,
+  );
+  // Pinch out (dist increases) = zoom in (camera closer = smaller zoomFactor)
+  camera.setZoom(pinchStartZoom * (pinchStartDist / dist));
+}, { passive: false });
+
+// ── Zoom buttons (+/−) ────────────────────────────────────────────────────────
+document.getElementById('btn-zoom-in') ?.addEventListener('pointerdown', () => camera.adjustZoom(-0.25));
+document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => camera.adjustZoom( 0.33));
+
 // ── World objects (replaced on every loadArea call) ──────────────────────────
 let worldGroup = null;
 
