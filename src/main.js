@@ -23,9 +23,10 @@ import {
   DEFAULT_LAT,
   DEFAULT_LNG,
   LOAD_RADIUS_METERS,
+  WORLD_RELOAD_TRIGGER,
 } from './constants.js';
 
-// ── Scene setup ──────────────────────────────────────────────────────────────
+// ── Scene setup ───────────────────────────────────────────────────────────────
 const { scene, renderer, sun } = createScene();
 const camera   = createCamera();
 const controls = new Controls();
@@ -34,11 +35,11 @@ const carMesh  = new CarMesh();
 
 scene.add(carMesh.group);
 
-// Terrain is rebuilt on each loadArea() call; placeholder until first load
+// Terrain is rebuilt on every loadArea(); start with a flat placeholder
 let terrainMesh = createTerrain();
 scene.add(terrainMesh);
 
-// ── Window resize ────────────────────────────────────────────────────────────
+// ── Window resize ─────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.threeCamera.aspect = window.innerWidth / window.innerHeight;
@@ -48,7 +49,6 @@ window.addEventListener('resize', () => {
 // ── Scroll-wheel zoom (desktop) ───────────────────────────────────────────────
 renderer.domElement.addEventListener('wheel', (e) => {
   e.preventDefault();
-  // deltaY > 0 = scroll down = zoom out (increase factor), <0 = zoom in
   camera.adjustZoom(e.deltaY * 0.0012);
 }, { passive: false });
 
@@ -73,7 +73,6 @@ renderer.domElement.addEventListener('touchmove', (e) => {
     e.touches[0].clientX - e.touches[1].clientX,
     e.touches[0].clientY - e.touches[1].clientY,
   );
-  // Pinch out (dist increases) = zoom in (camera closer = smaller zoomFactor)
   camera.setZoom(pinchStartZoom * (pinchStartDist / dist));
 }, { passive: false });
 
@@ -81,80 +80,110 @@ renderer.domElement.addEventListener('touchmove', (e) => {
 document.getElementById('btn-zoom-in') ?.addEventListener('pointerdown', () => camera.adjustZoom(-0.25));
 document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => camera.adjustZoom( 0.33));
 
-// ── World objects (replaced on every loadArea call) ──────────────────────────
-let worldGroup = null;
-let elevFn     = null; // current area's elevation function
+// ── World state ───────────────────────────────────────────────────────────────
+let worldGroup  = null;
+let elevFn      = null;                                   // elevation function for current area
+let loadedProj  = createProjection(DEFAULT_LAT, DEFAULT_LNG); // for unproject in auto-reload
+let isLoading   = false;                                  // prevents concurrent loads
 
-async function loadArea(lat, lng) {
-  // Remove previous world geometry
-  if (worldGroup) {
-    scene.remove(worldGroup);
-    disposeGroup(worldGroup);
-    worldGroup = null;
-  }
+// ── loadArea ──────────────────────────────────────────────────────────────────
+/**
+ * Fetch OSM + elevation data for (lat, lng) and rebuild the world.
+ *
+ * @param {number}  lat
+ * @param {number}  lng
+ * @param {object}  [opts]
+ * @param {boolean} [opts.preserveCar=false]
+ *   When true (auto-reload): keep the car's speed & heading, recentre its
+ *   scene position relative to the new origin instead of placing it on a road.
+ * @param {number}  [opts.savedCarX=0]  Car scene-X at the moment reload was triggered.
+ * @param {number}  [opts.savedCarZ=0]  Car scene-Z at the moment reload was triggered.
+ */
+async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCarZ = 0 } = {}) {
 
-  // Fetch elevation and OSM data concurrently
+  // ── 1. Fetch data — OLD world stays visible during this await ─────────────
   const [rawData, newElevFn] = await Promise.all([
     fetchOSMData(lat, lng, LOAD_RADIUS_METERS),
     fetchElevation(lat, lng, LOAD_RADIUS_METERS),
   ]);
 
-  elevFn = newElevFn;
-  car.elevFn = elevFn;
+  const newProj = createProjection(lat, lng);
+  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains }
+    = parseOSMData(rawData);
 
-  const proj = createProjection(lat, lng);
-  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains } = parseOSMData(rawData);
+  // ── 2. Build geometry — still in background, car is still driving ─────────
+  const newTerrain    = createTerrain(3000, newElevFn);
+  const areaMesh      = buildAreaMesh(areas, newProj, newElevFn);
+  const roadMesh      = buildRoadMesh(roads, newProj, newElevFn);
+  const railwayMesh   = buildRailwayMesh(railways, newProj, newElevFn);
+  const barrierMesh   = buildBarrierMesh(barriers, newProj, newElevFn);
+  const buildingMesh  = buildBuildingMesh(buildings, newProj, newElevFn);
+  const bridgeMesh    = buildBridgeMesh(roads, newProj, newElevFn);
+  const treeMesh      = buildTreeMesh(trees, treeRows, newProj, newElevFn);
+  const amenityMesh   = buildAmenityMesh(fountains, buildings, newProj, newElevFn);
 
-  // Rebuild terrain with real elevation
+  const newWorldGroup = new THREE.Group();
+  newWorldGroup.add(areaMesh, roadMesh, railwayMesh, barrierMesh,
+                    buildingMesh, bridgeMesh, treeMesh, amenityMesh);
+
+  // ── 3. Atomic swap — old world out, new world in ──────────────────────────
+  if (worldGroup) {
+    scene.remove(worldGroup);
+    disposeGroup(worldGroup);
+  }
   scene.remove(terrainMesh);
   terrainMesh.geometry.dispose();
   terrainMesh.material.dispose();
-  terrainMesh = createTerrain(3000, elevFn);
+
+  terrainMesh = newTerrain;
+  worldGroup  = newWorldGroup;
+  elevFn      = newElevFn;
+  loadedProj  = newProj;
+  car.elevFn  = elevFn;
+
   scene.add(terrainMesh);
-
-  // Build geometry — order: ground → roads → rail → barriers → buildings → bridges → trees → amenities
-  const areaMesh     = buildAreaMesh(areas, proj, elevFn);
-  const roadMesh     = buildRoadMesh(roads, proj, elevFn);
-  const railwayMesh  = buildRailwayMesh(railways, proj, elevFn);
-  const barrierMesh  = buildBarrierMesh(barriers, proj, elevFn);
-  const buildingMesh = buildBuildingMesh(buildings, proj, elevFn);
-  const bridgeMesh   = buildBridgeMesh(roads, proj, elevFn);
-  const treeMesh     = buildTreeMesh(trees, treeRows, proj, elevFn);
-  const amenityMesh  = buildAmenityMesh(fountains, buildings, proj, elevFn);
-
-  worldGroup = new THREE.Group();
-  worldGroup.add(areaMesh);
-  worldGroup.add(roadMesh);
-  worldGroup.add(railwayMesh);
-  worldGroup.add(barrierMesh);
-  worldGroup.add(buildingMesh);
-  worldGroup.add(bridgeMesh);
-  worldGroup.add(treeMesh);
-  worldGroup.add(amenityMesh);
   scene.add(worldGroup);
 
-  // Place car on the first available road node
-  const start = findStartPosition(roads, proj);
-  car.reset(start.x, start.z, start.angle);
-  carMesh.sync(car.state, elevFn);
+  // ── 4. Car placement ──────────────────────────────────────────────────────
+  if (preserveCar) {
+    // The new scene origin is (loadedLat, loadedLng) = car's geo-position at
+    // trigger time (savedCarX/Z in old scene).  The car has moved Δ since then:
+    //   new scene position = (car.x - savedCarX,  car.z - savedCarZ)
+    car.x -= savedCarX;
+    car.z -= savedCarZ;
+    // Speed, heading and wheel angle are preserved automatically.
+  } else {
+    const start = findStartPosition(roads, newProj);
+    car.reset(start.x, start.z, start.angle);
+  }
 
-  // Snap camera immediately (avoids fly-in from old position)
+  car.elevFn = elevFn;
+  carMesh.sync(car.state, elevFn);
   camera.update(car.state, 0, elevFn);
 }
 
 // ── UI ────────────────────────────────────────────────────────────────────────
 const ui = initUI(async (lat, lng) => {
-  await loadArea(lat, lng);
+  isLoading = true;
+  try {
+    await loadArea(lat, lng);
+  } finally {
+    isLoading = false;
+  }
 });
 
 // ── Load default area on startup ──────────────────────────────────────────────
+isLoading = true;
 ui.showLoading('Loading OSM data…');
 loadArea(DEFAULT_LAT, DEFAULT_LNG)
   .catch((err) => {
     console.error('Failed to load default area:', err);
     ui.showError('Could not load default area. Try searching for a city.');
   })
-  .finally(() => ui.hideLoading());
+  .finally(() => {
+    isLoading = false;
+    ui.hideLoading();
+  });
 
 // ── Render loop ───────────────────────────────────────────────────────────────
 const clock = new THREE.Clock();
@@ -163,29 +192,55 @@ function animate() {
   requestAnimationFrame(animate);
 
   const rawDt = clock.getDelta();
-  const dt    = Math.min(rawDt, 0.05); // cap to prevent physics explosion after tab switch
+  const dt    = Math.min(rawDt, 0.05);
 
   controls.update();
   car.update(dt, controls.state);
   carMesh.sync(car.state, elevFn);
   camera.update(car.state, dt, elevFn);
 
-  // Move shadow frustum to follow car
+  // Shadow frustum follows car
   sun.target.position.set(car.state.x, 0, car.state.z);
   sun.target.updateMatrixWorld();
 
   ui.updateHUD(car.state);
 
+  // Auto-reload when car drifts too far from loaded centre
+  _checkWorldBounds();
+
   renderer.render(scene, camera.threeCamera);
 }
 animate();
 
+// ── Auto world reload ─────────────────────────────────────────────────────────
+
+function _checkWorldBounds() {
+  if (isLoading) return;
+
+  const { x, z } = car.state;
+  const dist = Math.sqrt(x * x + z * z);
+  if (dist <= WORLD_RELOAD_TRIGGER) return;
+
+  // Snapshot car's geo position and scene position at this instant
+  const savedCarX = x;
+  const savedCarZ = z;
+  const { lat, lon } = loadedProj.unproject(savedCarX, savedCarZ);
+
+  isLoading = true;
+  ui.setStatus('⟳ Loading nearby area…');
+
+  loadArea(lat, lon, { preserveCar: true, savedCarX, savedCarZ })
+    .catch((err) => {
+      console.warn('Auto-reload failed:', err);
+      ui.showError('Could not load nearby area.');
+    })
+    .finally(() => {
+      isLoading = false;
+    });
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/**
- * Find a good starting position and heading for the car on the loaded roads.
- * Prefers residential/secondary streets; falls back to any road.
- */
 function findStartPosition(roads, proj) {
   const PREFERRED = new Set(['residential', 'secondary', 'tertiary', 'primary']);
 
@@ -204,12 +259,10 @@ function findStartPosition(roads, proj) {
         if (!isFinite(p0.x) || !isFinite(p0.z)) continue;
 
         const dx = p1.x - p0.x, dz = p1.z - p0.z;
-        const angle = Math.atan2(dx, dz);
-
         return {
           x:     (p0.x + p1.x) / 2,
           z:     (p0.z + p1.z) / 2,
-          angle,
+          angle: Math.atan2(dx, dz),
         };
       }
     }
@@ -218,7 +271,6 @@ function findStartPosition(roads, proj) {
   return { x: 0, z: 0, angle: 0 };
 }
 
-/** Recursively dispose geometry and materials of a Group's children. */
 function disposeGroup(group) {
   group.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();

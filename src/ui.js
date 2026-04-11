@@ -119,5 +119,11 @@ export function initUI(onLoadArea) {
     hudSpeed.textContent = Math.abs(Math.round(carState.speed * 3.6));
   }
 
-  return { updateHUD, showLoading, hideLoading, showError };
+  /** Non-blocking status badge — used for seamless auto-reload notifications. */
+  function setStatus(text) {
+    areaName.textContent = text;
+    areaName.style.display = 'block';
+  }
+
+  return { updateHUD, showLoading, hideLoading, showError, setAreaName, setStatus };
 }

@@ -6,7 +6,8 @@ export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 // Default location: Pantheon area, Rome, Italy
 export const DEFAULT_LAT = 41.8986;
 export const DEFAULT_LNG = 12.4769;
-export const LOAD_RADIUS_METERS = 700;
+export const LOAD_RADIUS_METERS   = 700;
+export const WORLD_RELOAD_TRIGGER = 480; // metres from loaded centre → auto-reload
 
 // Road widths by OSM highway tag (full width in meters)
 export const ROAD_WIDTHS = {
