@@ -22,12 +22,17 @@ export class Controls {
 
   _setupKeyboard() {
     window.addEventListener('keydown', (e) => {
+      // Never steal keys while the user is typing in a form field
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       this._keys.add(e.code);
-      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) {
-        e.preventDefault();
+      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) {
+        e.preventDefault(); // prevent page scroll; Space no longer intercepted
       }
     });
-    window.addEventListener('keyup',  (e) => this._keys.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      this._keys.delete(e.code);
+    });
     // Release all keys when window loses focus (alt-tab, etc.)
     window.addEventListener('blur', () => this._keys.clear());
   }
