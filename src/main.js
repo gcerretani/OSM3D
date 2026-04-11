@@ -132,8 +132,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
     disposeGroup(worldGroup);
   }
   scene.remove(terrainMesh);
-  terrainMesh.geometry.dispose();
-  terrainMesh.material.dispose();
+  disposeGroup(terrainMesh);
 
   terrainMesh = newTerrain;
   worldGroup  = newWorldGroup;
@@ -151,6 +150,8 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
     //   new scene position = (car.x - savedCarX,  car.z - savedCarZ)
     car.x -= savedCarX;
     car.z -= savedCarZ;
+    // Shift camera internal state by the same amount so the view stays rock-steady
+    camera.shiftOrigin(savedCarX, savedCarZ);
     // Speed, heading and wheel angle are preserved automatically.
   } else {
     const start = findStartPosition(roads, newProj);

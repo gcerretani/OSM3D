@@ -78,6 +78,11 @@ export function createCamera() {
     update,
     setZoom,
     adjustZoom,
+    /** Call after a world-origin shift so the camera doesn't jump. */
+    shiftOrigin(dx, dz) {
+      currentPos.x  -= dx;  currentPos.z  -= dz;
+      currentLook.x -= dx;  currentLook.z -= dz;
+    },
     get zoomFactor() { return zoomFactor; },
   };
 }
