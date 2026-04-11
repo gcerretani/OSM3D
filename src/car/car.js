@@ -27,6 +27,7 @@ export class Car {
     this.flying     = false;  // airplane mode
     this.altSpeed   = 0;      // vertical speed (m/s)
     this.collidables = [];    // [{ax,az,bx,bz}] wall segments from main.js
+    this.noClip      = false; // when true, skip collision detection
   }
 
   reset(x, z, angle = 0) {
@@ -93,8 +94,8 @@ export class Car {
     this.x += Math.sin(this.angle) * this.speed * dt;
     this.z += Math.cos(this.angle) * this.speed * dt;
 
-    // 9. Collision response (grounded only; skip when flying)
-    if (!this.flying) this._resolveCollisions();
+    // 9. Collision response (grounded only; skip when flying or noClip)
+    if (!this.flying && !this.noClip) this._resolveCollisions();
 
     // 10. Airplane vertical movement
     if (this.flying) {
@@ -139,9 +140,9 @@ export class Car {
         const nx = ex / dist, nz = ez / dist;
         this.x = cx + nx * CAR_RADIUS;
         this.z = cz + nz * CAR_RADIUS;
-        // Absorb velocity into wall (kill component toward wall)
+        // Fully inelastic: kill velocity component into the wall (no bounce)
         const vn = (Math.sin(this.angle) * nx + Math.cos(this.angle) * nz) * this.speed;
-        if (vn < 0) this.speed -= vn * 0.85; // partial bounce cancel
+        if (vn < 0) this.speed -= vn;
       }
     }
   }

@@ -182,17 +182,43 @@ const ui = initUI(async (lat, lng) => {
   const settingsPanel = document.getElementById('settings-panel');
   const speedSlider   = document.getElementById('setting-max-speed');
   const speedValEl    = document.getElementById('setting-max-speed-val');
+  const noclipCheck   = document.getElementById('setting-noclip');
 
   settingsBtn?.addEventListener('click', () => {
     const open = settingsPanel.classList.toggle('visible');
     settingsBtn.classList.toggle('active', open);
   });
 
-  speedSlider?.addEventListener('input', () => {
-    const kmh = parseInt(speedSlider.value, 10);
-    speedValEl.textContent = `${kmh} km/h`;
+  // Shared helpers — keep desktop panel and mobile side menu in sync
+  function applyMaxSpeed(kmh) {
     car.maxSpeed = kmh / 3.6;
-  });
+    if (speedValEl) speedValEl.textContent = `${kmh} km/h`;
+    if (speedSlider) speedSlider.value = kmh;
+    const sideSlider = document.getElementById('side-max-speed');
+    const sideVal    = document.getElementById('side-max-speed-val');
+    if (sideSlider) sideSlider.value = kmh;
+    if (sideVal)    sideVal.textContent = `${kmh} km/h`;
+  }
+
+  function applyNoClip(checked) {
+    car.noClip = checked;
+    if (noclipCheck) noclipCheck.checked = checked;
+    const sideCheck = document.getElementById('side-noclip');
+    if (sideCheck) sideCheck.checked = checked;
+  }
+
+  speedSlider?.addEventListener('input', () =>
+    applyMaxSpeed(parseInt(speedSlider.value, 10)));
+
+  noclipCheck?.addEventListener('change', () =>
+    applyNoClip(noclipCheck.checked));
+
+  // Mobile side-menu controls
+  document.getElementById('side-max-speed')?.addEventListener('input', (e) =>
+    applyMaxSpeed(parseInt(e.target.value, 10)));
+
+  document.getElementById('side-noclip')?.addEventListener('change', (e) =>
+    applyNoClip(e.target.checked));
 }
 
 // ── Airplane mode toggle ──────────────────────────────────────────────────────
@@ -202,6 +228,7 @@ function toggleFly() {
   car.flying = !car.flying;
   if (!car.flying) { car.y = 0; car.altSpeed = 0; }
   flyBtn?.classList.toggle('active', car.flying);
+  document.getElementById('side-fly-btn')?.classList.toggle('active', car.flying);
   document.getElementById('hud-fly')?.style.setProperty('display', car.flying ? 'block' : 'none');
 }
 

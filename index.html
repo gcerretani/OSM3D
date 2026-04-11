@@ -91,6 +91,18 @@
     #settings-btn.active { background: rgba(130,80,230,0.45); border-color: rgba(180,130,255,0.7); }
     #settings-btn svg { width: 18px; height: 18px; }
 
+    /* Hamburger button — desktop hidden, mobile visible */
+    #menu-btn {
+      display: none; width: 36px; height: 36px; flex-shrink: 0;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px; cursor: pointer;
+      color: white; align-items: center; justify-content: center;
+      padding: 0; transition: background 0.15s;
+    }
+    #menu-btn:hover { background: rgba(255,255,255,0.15); }
+    #menu-btn svg { width: 18px; height: 18px; }
+
     /* Settings panel */
     #settings-panel {
       position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
@@ -113,14 +125,88 @@
     }
     .settings-row {
       display: flex; align-items: center; gap: 10px;
-      margin-bottom: 4px;
+      margin-bottom: 10px;
     }
     .settings-row label { flex: 0 0 90px; color: rgba(255,255,255,0.75); }
     .settings-row input[type=range] { flex: 1; accent-color: #4d9fff; cursor: pointer; }
+    .settings-row input[type=checkbox] { width: 16px; height: 16px; cursor: pointer; accent-color: #4d9fff; flex-shrink: 0; }
     .settings-row .val {
       flex: 0 0 70px; text-align: right;
       color: #7ecfff; font-weight: 600; font-variant-numeric: tabular-nums;
     }
+    .settings-row .hint { color: rgba(255,255,255,0.4); font-size: 12px; }
+
+    /* ── Mobile side menu ──────────────────────────────────────────────────── */
+    #side-menu-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 290;
+    }
+    #side-menu-overlay.visible { display: block; }
+
+    #side-menu {
+      position: fixed; top: 0; left: -300px; width: 280px; height: 100%;
+      background: rgba(8, 8, 18, 0.98);
+      backdrop-filter: blur(10px);
+      z-index: 295;
+      transition: left 0.28s cubic-bezier(0.4,0,0.2,1);
+      border-right: 1px solid rgba(255,255,255,0.12);
+      overflow-y: auto;
+      font-family: system-ui, sans-serif; color: white;
+    }
+    #side-menu.open { left: 0; }
+
+    .side-menu-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 16px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .side-menu-logo { font-size: 16px; font-weight: 700; letter-spacing: 0.03em; }
+    #side-menu-close {
+      width: 32px; height: 32px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px; cursor: pointer;
+      color: white; font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0;
+    }
+    #side-menu-close:hover { background: rgba(255,255,255,0.15); }
+
+    .side-menu-body { padding: 14px 16px; }
+
+    .side-menu-btn {
+      width: 100%; padding: 12px 14px; margin-bottom: 8px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 8px; cursor: pointer;
+      color: white; font-size: 14px; font-weight: 500;
+      display: flex; align-items: center; gap: 10px;
+      text-align: left;
+      transition: background 0.15s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .side-menu-btn:hover  { background: rgba(255,255,255,0.13); }
+    .side-menu-btn:active { background: rgba(255,255,255,0.2); }
+    .side-menu-btn.active { background: rgba(30,160,255,0.3); border-color: rgba(100,200,255,0.5); color: #7ef; }
+    .side-menu-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+    .side-menu-btn .btn-icon { font-size: 18px; flex-shrink: 0; line-height: 1; }
+
+    .side-menu-divider { height: 1px; background: rgba(255,255,255,0.1); margin: 12px 0; }
+
+    .side-menu-section-title {
+      font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.4);
+      text-transform: uppercase; letter-spacing: 0.1em;
+      margin-bottom: 12px; margin-top: 4px;
+    }
+    .side-menu-row {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+    }
+    .side-menu-row label { flex: 0 0 86px; color: rgba(255,255,255,0.75); font-size: 13px; }
+    .side-menu-row input[type=range] { flex: 1; accent-color: #4d9fff; cursor: pointer; }
+    .side-menu-row input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; accent-color: #4d9fff; flex-shrink: 0; }
+    .side-menu-row .val { flex: 0 0 68px; text-align: right; color: #7ecfff; font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .side-menu-row .hint { color: rgba(255,255,255,0.38); font-size: 12px; }
 
     /* ── HUD ───────────────────────────────────────────────────────────────── */
     #hud {
@@ -257,9 +343,16 @@
         top: 10px; left: 10px; right: 10px;
         transform: none; min-width: 0;
       }
+      /* Hide GPS/Fly/Settings from top bar — they live in the side menu on mobile */
+      #search-panel #gps-btn,
+      #search-panel #btn-fly,
+      #search-panel #settings-btn { display: none; }
+      /* Show hamburger button */
+      #menu-btn { display: flex; }
+      /* Desktop settings dropdown hidden on mobile (content is in side menu) */
+      #settings-panel { display: none !important; }
       #hud      { bottom: 200px; }
       #area-name { top: 62px; }
-      #settings-panel { top: 62px; left: 10px; right: 10px; transform: none; min-width: 0; }
       #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
       #zoom-controls { bottom: 100px; }
       #minimap { bottom: 260px; width: 120px; height: 120px; border-radius: 60px; }
@@ -294,6 +387,14 @@
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
         </svg>
       </button>
+      <!-- Hamburger — only visible on mobile (CSS shows it at ≤480px) -->
+      <button id="menu-btn" title="Menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+          <line x1="3" y1="6"  x2="21" y2="6"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <line x1="3" y1="18" x2="21" y2="18"/>
+        </svg>
+      </button>
     </div>
 
     <!-- Settings panel (dropdown below search bar) -->
@@ -303,6 +404,11 @@
         <label for="setting-max-speed">Max speed</label>
         <input type="range" id="setting-max-speed" min="30" max="250" step="5" value="198">
         <span class="val" id="setting-max-speed-val">198 km/h</span>
+      </div>
+      <div class="settings-row">
+        <label for="setting-noclip">No clip</label>
+        <input type="checkbox" id="setting-noclip">
+        <span class="hint">passa attraverso gli oggetti</span>
       </div>
     </div>
 
@@ -355,6 +461,56 @@
       </div>
     </div>
 
+    <!-- Mobile side-menu overlay -->
+    <div id="side-menu-overlay"></div>
+
+    <!-- Mobile side menu (slide-in from left) -->
+    <div id="side-menu">
+      <div class="side-menu-header">
+        <span class="side-menu-logo">OSM3D</span>
+        <button id="side-menu-close">✕</button>
+      </div>
+      <div class="side-menu-body">
+
+        <!-- GPS -->
+        <button class="side-menu-btn" id="side-gps-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="6"/>
+            <line x1="12" y1="2"  x2="12" y2="6"/>
+            <line x1="12" y1="18" x2="12" y2="22"/>
+            <line x1="2"  y1="12" x2="6"  y2="12"/>
+            <line x1="18" y1="12" x2="22" y2="12"/>
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+          </svg>
+          Posizione GPS
+        </button>
+
+        <!-- Fly mode -->
+        <button class="side-menu-btn" id="side-fly-btn">
+          <span class="btn-icon">&#9992;</span>
+          Modalità volo
+        </button>
+
+        <div class="side-menu-divider"></div>
+        <div class="side-menu-section-title">Impostazioni</div>
+
+        <!-- Max speed -->
+        <div class="side-menu-row">
+          <label for="side-max-speed">Velocità max</label>
+          <input type="range" id="side-max-speed" min="30" max="250" step="5" value="198">
+          <span class="val" id="side-max-speed-val">198 km/h</span>
+        </div>
+
+        <!-- No clip -->
+        <div class="side-menu-row">
+          <label for="side-noclip">No clip</label>
+          <input type="checkbox" id="side-noclip">
+          <span class="hint">passa attraverso</span>
+        </div>
+
+      </div>
+    </div>
+
   </div>
 
   <script>
@@ -362,6 +518,33 @@
       const hint = document.getElementById('hud-hint');
       if (hint) hint.innerHTML = 'Buttons to drive &nbsp;·&nbsp; Pinch to zoom';
     }
+
+    // ── Side menu (mobile) ──────────────────────────────────────────────────
+    (function () {
+      const menuBtn  = document.getElementById('menu-btn');
+      const sideMenu = document.getElementById('side-menu');
+      const overlay  = document.getElementById('side-menu-overlay');
+      const closeBtn = document.getElementById('side-menu-close');
+
+      function openMenu()  { sideMenu.classList.add('open');    overlay.classList.add('visible'); }
+      function closeMenu() { sideMenu.classList.remove('open'); overlay.classList.remove('visible'); }
+
+      menuBtn ?.addEventListener('click', openMenu);
+      closeBtn?.addEventListener('click', closeMenu);
+      overlay ?.addEventListener('click', closeMenu);
+
+      // GPS → delegate to the real (hidden) GPS button
+      document.getElementById('side-gps-btn')?.addEventListener('click', () => {
+        closeMenu();
+        document.getElementById('gps-btn')?.click();
+      });
+
+      // Fly → delegate to the real fly button (toggleFly in main.js handles state)
+      document.getElementById('side-fly-btn')?.addEventListener('click', () => {
+        closeMenu();
+        document.getElementById('btn-fly')?.click();
+      });
+    })();
   </script>
   <script type="module" src="/src/main.js"></script>
 </body>
