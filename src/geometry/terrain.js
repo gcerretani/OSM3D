@@ -1,27 +1,26 @@
 import * as THREE from 'three';
 
-// Colors for land and sea vertices
-const LAND_COLOR = new THREE.Color(0x4a7c59); // grass green
-const SEA_COLOR  = new THREE.Color(0x2a6080); // deep sea blue
-
 /**
  * Ground plane, optionally deformed by an elevation function.
- * Vertices below sea level (Y ≤ 0) are colored blue automatically.
+ * A sea plane sits at Y = +0.01.  The terrain mesh is at position.y = −0.06,
+ * so terrain vertices at elevation 0 (SRTM sea/flat coast → Y = −0.06) are
+ * BELOW the sea plane, making it visible.  Wherever the terrain rises above
+ * sea level the mesh pushes above +0.01 and hides the sea plane.
  *
  * @param {number}   size    World size in metres (default 3000)
  * @param {Function} elevFn  Optional: elevFn(x, z) → metres above scene centre
- * @returns {THREE.Group}  Contains the terrain mesh + a background sea plane
+ * @returns {THREE.Group}
  */
 export function createTerrain(size = 3000, elevFn = null) {
   const group = new THREE.Group();
 
-  // ── Background sea plane ── always present, visible wherever land dips below 0
-  const seaGeo = new THREE.PlaneGeometry(size, size);
+  // ── Sea plane ─────────────────────────────────────────────────────────────
+  // Visible wherever the terrain is at/below sea level (elevation ≈ 0).
+  const seaGeo  = new THREE.PlaneGeometry(size, size);
   seaGeo.rotateX(-Math.PI / 2);
-  const seaMat  = new THREE.MeshLambertMaterial({ color: 0x1e5070 });
-  const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+  const seaMesh = new THREE.Mesh(seaGeo, new THREE.MeshLambertMaterial({ color: 0x1e5c80 }));
   seaMesh.receiveShadow = true;
-  seaMesh.position.y    = -0.4; // sits below land terrain
+  seaMesh.position.y    = 0.01;
   group.add(seaMesh);
 
   // ── Land terrain mesh ─────────────────────────────────────────────────────
@@ -29,38 +28,19 @@ export function createTerrain(size = 3000, elevFn = null) {
   const geo  = new THREE.PlaneGeometry(size, size, segs, segs);
   geo.rotateX(-Math.PI / 2);
 
-  const pos    = geo.attributes.position;
-  const count  = pos.count;
-  const colArr = new Float32Array(count * 3);
-
-  for (let i = 0; i < count; i++) {
-    let y = 0;
-    if (elevFn) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      y = elevFn(x, z);
-      pos.setY(i, y);
-    }
-
-    // Color by height: sea = blue, land = green, blended near shore
-    const t    = Math.max(0, Math.min(1, y / 1.5)); // 0 at sea level, 1 at 1.5m+
-    const col  = SEA_COLOR.clone().lerp(LAND_COLOR, t);
-    colArr[i * 3]     = col.r;
-    colArr[i * 3 + 1] = col.g;
-    colArr[i * 3 + 2] = col.b;
-  }
-
   if (elevFn) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setY(i, elevFn(pos.getX(i), pos.getZ(i)));
+    }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-
-  const mat  = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat  = new THREE.MeshLambertMaterial({ color: 0x4a7c59 }); // grass green
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
-  mesh.position.y    = -0.06;
+  mesh.position.y    = -0.06; // slightly below roads/areas; at elevation-0 → Y = −0.06 < sea plane
   group.add(mesh);
 
   return group;
