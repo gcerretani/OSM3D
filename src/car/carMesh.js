@@ -117,15 +117,15 @@ export class CarMesh {
     const cosA  = Math.cos(state.angle);
     const PROBE = 3; // metres
 
-    // Terrain height under car
-    const carY = elevFn ? elevFn(state.x, state.z) : 0;
+    // Y position: terrain height when grounded, altitude when flying
+    const terrainY = elevFn ? elevFn(state.x, state.z) : 0;
+    const carY     = state.flying ? (terrainY + state.y) : terrainY;
 
-    // Pitch: sample terrain ahead/behind along the car's heading
+    // Pitch: only when grounded (flying = level)
     let pitch = 0;
-    if (elevFn) {
+    if (!state.flying && elevFn) {
       const hFront = elevFn(state.x + sinA * PROBE, state.z + cosA * PROBE);
       const hBack  = elevFn(state.x - sinA * PROBE, state.z - cosA * PROBE);
-      // positive X rotation = nose-down in Three.js, so negate for nose-up on uphill
       pitch = Math.atan2(hBack - hFront, PROBE * 2);
     }
 

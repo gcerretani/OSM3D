@@ -9,6 +9,8 @@ export class Controls {
       backward: false,
       left:     false,
       right:    false,
+      flyUp:    false,  // Space  — climb in airplane mode
+      flyDown:  false,  // Shift  — descend in airplane mode
     };
 
     this._keys   = new Set();
@@ -105,5 +107,7 @@ export class Controls {
     this.state.backward = k.has('KeyS') || k.has('ArrowDown')  || t.backward;
     this.state.left     = k.has('KeyA') || k.has('ArrowLeft')  || t.left;
     this.state.right    = k.has('KeyD') || k.has('ArrowRight') || t.right;
+    this.state.flyUp    = k.has('Space');
+    this.state.flyDown  = k.has('ShiftLeft') || k.has('ShiftRight');
   }
 }

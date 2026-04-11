@@ -35,18 +35,19 @@ export function createCamera() {
   }
 
   function update(carState, dt, elevFn) {
-    const { x, z, angle } = carState;
+    const { x, z, angle, y: _y } = carState;
     const sinA = Math.sin(angle), cosA = Math.cos(angle);
     const dist  = BASE_DISTANCE * zoomFactor;
     const h     = BASE_HEIGHT   * zoomFactor;
 
-    // Terrain height at car and camera positions for correct vertical placement
-    const carElev  = elevFn ? elevFn(x, z) : 0;
-    const camElev  = elevFn ? elevFn(x - sinA * dist, z - cosA * dist) : 0;
+    // Effective car height: terrain + flight altitude
+    const terrainElev  = elevFn ? elevFn(x, z) : 0;
+    const carElev      = terrainElev + (carState.y ?? 0);
+    const camTerrElev  = elevFn ? elevFn(x - sinA * dist, z - cosA * dist) : 0;
 
     desiredPos.set(
       x - sinA * dist,
-      Math.max(carElev + h, camElev + 2), // stay above terrain
+      Math.max(carElev + h, camTerrElev + 2), // stay above terrain
       z - cosA * dist,
     );
 

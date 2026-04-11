@@ -54,7 +54,7 @@ const AREA_LEISURE = new Set([
 
 export function parseOSMData(osmJson) {
   if (!osmJson?.elements) {
-    return { roads: [], buildings: [], areas: [], trees: [], treeRows: [], railways: [], barriers: [], fountains: [] };
+    return { roads: [], buildings: [], areas: [], trees: [], treeRows: [], railways: [], barriers: [], fountains: [], coastlines: [] };
   }
 
   // 1. Build a node lookup map: id → {lat, lon}
@@ -71,14 +71,15 @@ export function parseOSMData(osmJson) {
     if (el.type === 'way') wayMap.set(el.id, el);
   }
 
-  const roads     = [];
-  const buildings = [];
-  const areas     = [];
-  const trees     = [];
-  const treeRows  = [];
-  const railways  = [];
-  const barriers  = [];
-  const fountains = [];
+  const roads      = [];
+  const buildings  = [];
+  const areas      = [];
+  const trees      = [];
+  const treeRows   = [];
+  const railways   = [];
+  const barriers   = [];
+  const fountains  = [];
+  const coastlines = [];
 
   for (const el of osmJson.elements) {
 
@@ -146,6 +147,12 @@ export function parseOSMData(osmJson) {
             nodes,
           });
         }
+      }
+
+      // --- Coastlines ---
+      if (tags.natural === 'coastline') {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 2) coastlines.push({ id: el.id, nodes });
       }
 
       // --- Tree rows (already fetched by way["natural"]) ---
@@ -226,7 +233,7 @@ export function parseOSMData(osmJson) {
     }
   }
 
-  return { roads, buildings, areas, trees, treeRows, railways, barriers, fountains };
+  return { roads, buildings, areas, trees, treeRows, railways, barriers, fountains, coastlines };
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────

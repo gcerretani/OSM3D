@@ -19,6 +19,9 @@ import { buildRailwayMesh }  from './geometry/railways.js';
 import { buildBarrierMesh }  from './geometry/barriers.js';
 import { buildBridgeMesh }   from './geometry/bridges.js';
 import { buildAmenityMesh }  from './geometry/amenities.js';
+import { buildSeaMesh }      from './geometry/sea.js';
+import { Traffic }           from './traffic.js';
+import { Minimap }           from './minimap.js';
 import {
   DEFAULT_LAT,
   DEFAULT_LNG,
@@ -32,12 +35,19 @@ const camera   = createCamera();
 const controls = new Controls();
 const car      = new Car();
 const carMesh  = new CarMesh();
+const traffic  = new Traffic();
 
 scene.add(carMesh.group);
+scene.add(traffic.mesh);
 
-// Terrain is rebuilt on every loadArea(); start with a flat placeholder
+// Terrain + sea are rebuilt on every loadArea(); start with a flat placeholder
 let terrainMesh = createTerrain();
+let seaMesh     = null;
 scene.add(terrainMesh);
+
+// Mini-map
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimap = minimapCanvas ? new Minimap(minimapCanvas) : null;
 
 // ── Window resize ─────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
@@ -82,23 +92,11 @@ document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => c
 
 // ── World state ───────────────────────────────────────────────────────────────
 let worldGroup  = null;
-let elevFn      = null;                                   // elevation function for current area
-let loadedProj  = createProjection(DEFAULT_LAT, DEFAULT_LNG); // for unproject in auto-reload
-let isLoading   = false;                                  // prevents concurrent loads
+let elevFn      = null;
+let loadedProj  = createProjection(DEFAULT_LAT, DEFAULT_LNG);
+let isLoading   = false;
 
 // ── loadArea ──────────────────────────────────────────────────────────────────
-/**
- * Fetch OSM + elevation data for (lat, lng) and rebuild the world.
- *
- * @param {number}  lat
- * @param {number}  lng
- * @param {object}  [opts]
- * @param {boolean} [opts.preserveCar=false]
- *   When true (auto-reload): keep the car's speed & heading, recentre its
- *   scene position relative to the new origin instead of placing it on a road.
- * @param {number}  [opts.savedCarX=0]  Car scene-X at the moment reload was triggered.
- * @param {number}  [opts.savedCarZ=0]  Car scene-Z at the moment reload was triggered.
- */
 async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCarZ = 0 } = {}) {
 
   // ── 1. Fetch data — OLD world stays visible during this await ─────────────
@@ -108,11 +106,12 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   ]);
 
   const newProj = createProjection(lat, lng);
-  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains }
+  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains, coastlines }
     = parseOSMData(rawData);
 
-  // ── 2. Build geometry — still in background, car is still driving ─────────
+  // ── 2. Build geometry ─────────────────────────────────────────────────────
   const newTerrain    = createTerrain(3000, newElevFn);
+  const newSea        = buildSeaMesh(coastlines, newProj, LOAD_RADIUS_METERS);
   const areaMesh      = buildAreaMesh(areas, newProj, newElevFn);
   const roadMesh      = buildRoadMesh(roads, newProj, newElevFn);
   const railwayMesh   = buildRailwayMesh(railways, newProj, newElevFn);
@@ -126,33 +125,37 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   newWorldGroup.add(areaMesh, roadMesh, railwayMesh, barrierMesh,
                     buildingMesh, bridgeMesh, treeMesh, amenityMesh);
 
-  // ── 3. Atomic swap — old world out, new world in ──────────────────────────
-  if (worldGroup) {
-    scene.remove(worldGroup);
-    disposeGroup(worldGroup);
-  }
+  // ── 3. Atomic swap ────────────────────────────────────────────────────────
+  if (worldGroup) { scene.remove(worldGroup); disposeGroup(worldGroup); }
   scene.remove(terrainMesh);
   disposeGroup(terrainMesh);
+  if (seaMesh) { scene.remove(seaMesh); disposeGroup(seaMesh); }
 
   terrainMesh = newTerrain;
+  seaMesh     = newSea;
   worldGroup  = newWorldGroup;
   elevFn      = newElevFn;
   loadedProj  = newProj;
   car.elevFn  = elevFn;
 
   scene.add(terrainMesh);
+  if (seaMesh) scene.add(seaMesh);
   scene.add(worldGroup);
 
-  // ── 4. Car placement ──────────────────────────────────────────────────────
+  // ── 4. Collision segments (buildings + barriers) ──────────────────────────
+  car.collidables = buildCollidables(buildings, barriers, newProj);
+
+  // ── 5. Traffic ────────────────────────────────────────────────────────────
+  traffic.load(roads, newProj, newElevFn);
+
+  // ── 6. Mini-map ───────────────────────────────────────────────────────────
+  if (minimap) minimap.setCenter(lat, lng, LOAD_RADIUS_METERS);
+
+  // ── 7. Car placement ──────────────────────────────────────────────────────
   if (preserveCar) {
-    // The new scene origin is (loadedLat, loadedLng) = car's geo-position at
-    // trigger time (savedCarX/Z in old scene).  The car has moved Δ since then:
-    //   new scene position = (car.x - savedCarX,  car.z - savedCarZ)
     car.x -= savedCarX;
     car.z -= savedCarZ;
-    // Shift camera internal state by the same amount so the view stays rock-steady
     camera.shiftOrigin(savedCarX, savedCarZ);
-    // Speed, heading and wheel angle are preserved automatically.
   } else {
     const start = findStartPosition(roads, newProj);
     car.reset(start.x, start.z, start.angle);
@@ -173,12 +176,12 @@ const ui = initUI(async (lat, lng) => {
   }
 });
 
-// ── Settings panel ───────────────────────────────────────────────────────────
+// ── Settings panel ────────────────────────────────────────────────────────────
 {
-  const settingsBtn  = document.getElementById('settings-btn');
+  const settingsBtn   = document.getElementById('settings-btn');
   const settingsPanel = document.getElementById('settings-panel');
-  const speedSlider  = document.getElementById('setting-max-speed');
-  const speedValEl   = document.getElementById('setting-max-speed-val');
+  const speedSlider   = document.getElementById('setting-max-speed');
+  const speedValEl    = document.getElementById('setting-max-speed-val');
 
   settingsBtn?.addEventListener('click', () => {
     const open = settingsPanel.classList.toggle('visible');
@@ -191,6 +194,23 @@ const ui = initUI(async (lat, lng) => {
     car.maxSpeed = kmh / 3.6;
   });
 }
+
+// ── Airplane mode toggle ──────────────────────────────────────────────────────
+const flyBtn = document.getElementById('btn-fly');
+
+function toggleFly() {
+  car.flying = !car.flying;
+  if (!car.flying) { car.y = 0; car.altSpeed = 0; }
+  flyBtn?.classList.toggle('active', car.flying);
+  document.getElementById('hud-fly')?.style.setProperty('display', car.flying ? 'block' : 'none');
+}
+
+flyBtn?.addEventListener('click', toggleFly);
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'KeyF') toggleFly();
+});
 
 // ── Load default area on startup ──────────────────────────────────────────────
 isLoading = true;
@@ -218,14 +238,15 @@ function animate() {
   car.update(dt, controls.state);
   carMesh.sync(car.state, elevFn);
   camera.update(car.state, dt, elevFn);
+  traffic.update(dt);
+
+  if (minimap) minimap.draw(car.state, loadedProj);
 
   // Shadow frustum follows car
   sun.target.position.set(car.state.x, 0, car.state.z);
   sun.target.updateMatrixWorld();
 
   ui.updateHUD(car.state);
-
-  // Auto-reload when car drifts too far from loaded centre
   _checkWorldBounds();
 
   renderer.render(scene, camera.threeCamera);
@@ -241,7 +262,6 @@ function _checkWorldBounds() {
   const dist = Math.sqrt(x * x + z * z);
   if (dist <= WORLD_RELOAD_TRIGGER) return;
 
-  // Snapshot car's geo position and scene position at this instant
   const savedCarX = x;
   const savedCarZ = z;
   const { lat, lon } = loadedProj.unproject(savedCarX, savedCarZ);
@@ -264,10 +284,6 @@ function _checkWorldBounds() {
 function findStartPosition(roads, proj) {
   const PREFERRED = new Set(['residential', 'secondary', 'tertiary', 'primary']);
 
-  // Two-pass: preferred types first, then any road.
-  // Within each pass pick the segment whose midpoint is CLOSEST to the origin
-  // (= the searched location), so the car spawns near the actual pin, not on a
-  // random road that happens to be parsed first.
   for (const pass of [PREFERRED, null]) {
     let best     = null;
     let bestDist = Infinity;
@@ -303,12 +319,37 @@ function findStartPosition(roads, proj) {
   return { x: 0, z: 0, angle: 0 };
 }
 
-function disposeGroup(group) {
-  group.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) {
-      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-      else obj.material.dispose();
+/** Build flat list of {ax,az,bx,bz} wall segments for collision detection. */
+function buildCollidables(buildings, barriers, proj) {
+  const segs = [];
+
+  for (const bldg of buildings) {
+    if (!bldg.nodes?.length) continue;
+    for (let i = 0; i < bldg.nodes.length - 1; i++) {
+      const a = proj.project(bldg.nodes[i].lat, bldg.nodes[i].lon);
+      const b = proj.project(bldg.nodes[i + 1].lat, bldg.nodes[i + 1].lon);
+      segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
+    }
+  }
+
+  for (const barrier of barriers) {
+    if (!barrier.nodes?.length) continue;
+    for (let i = 0; i < barrier.nodes.length - 1; i++) {
+      const a = proj.project(barrier.nodes[i].lat, barrier.nodes[i].lon);
+      const b = proj.project(barrier.nodes[i + 1].lat, barrier.nodes[i + 1].lon);
+      segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
+    }
+  }
+
+  return segs;
+}
+
+function disposeGroup(obj) {
+  obj.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+      else child.material.dispose();
     }
   });
 }

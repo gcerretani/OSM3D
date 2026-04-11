@@ -51,7 +51,7 @@ export const CAR_BRAKE       = 40;    // m/s²  braking deceleration
 export const CAR_FRICTION    = 0.45;  // velocity damping per second — terminal ≈ ACCEL/FRICTION ≈ 55 m/s
 export const CAR_MAX_SPEED   = 55;    // m/s  (~198 km/h) hard cap
 export const CAR_MAX_REVERSE = -15;   // m/s
-export const STEER_MAX_ANGLE = 0.45;  // radians (~25°) max wheel angle
+export const STEER_MAX_ANGLE = 0.62;  // radians (~35°) max wheel angle
 export const STEER_RATE      = 2.2;   // rad/s  how fast wheels turn
 export const STEER_RETURN    = 3.5;   // rad/s  how fast wheels self-center
 
@@ -91,3 +91,17 @@ export const TREE_TRUNK_COLOR       = 0x6b4c2a;
 export const TREE_FOLIAGE_DECIDUOUS = 0x3d9a2a;
 export const TREE_FOLIAGE_CONIFER   = 0x1a5c10;
 export const TREE_FOLIAGE_DEFAULT   = 0x2d7a1f;
+
+// Car collision
+export const CAR_RADIUS = 1.8;   // metres — circle used for wall collision
+
+// Airplane mode
+export const FLY_ACCEL      = 28;  // m/s²  vertical acceleration
+export const FLY_MAX_VSPEED = 22;  // m/s   max vertical speed
+export const FLY_DRAG       = 2.5; // vertical drag coefficient
+
+// Traffic
+export const TRAFFIC_COUNT     = 20;
+export const TRAFFIC_SPEED_MIN = 6;   // m/s (~22 km/h)
+export const TRAFFIC_SPEED_MAX = 14;  // m/s (~50 km/h)
+export const TRAFFIC_COLOR     = 0x998866;

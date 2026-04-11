@@ -62,6 +62,20 @@
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
     #gps-btn svg { width: 18px; height: 18px; }
 
+    /* Airplane mode button */
+    #btn-fly {
+      width: 36px; height: 36px; flex-shrink: 0;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px; cursor: pointer;
+      color: white; font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s, color 0.15s;
+      padding: 0; line-height: 1;
+    }
+    #btn-fly:hover  { background: rgba(100,200,255,0.25); border-color: rgba(100,200,255,0.5); }
+    #btn-fly.active { background: rgba(30,160,255,0.5);  border-color: rgba(100,220,255,0.8); color: #7ef; }
+
     /* Settings toggle button */
     #settings-btn {
       width: 36px; height: 36px; flex-shrink: 0;
@@ -190,6 +204,17 @@
     }
     #error-toast.visible { display: block; }
 
+    /* ── Mini-map ──────────────────────────────────────────────────────────── */
+    #minimap {
+      position: fixed; bottom: 96px; right: 24px;
+      width: 160px; height: 160px;
+      border-radius: 80px; overflow: hidden;
+      border: 2px solid rgba(255,255,255,0.25);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+      pointer-events: none;
+    }
+    #minimap-canvas { display: block; }
+
     /* ── Touch drive controls ──────────────────────────────────────────────── */
     #touch-controls {
       display: none;
@@ -237,6 +262,7 @@
       #settings-panel { top: 62px; left: 10px; right: 10px; transform: none; min-width: 0; }
       #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
       #zoom-controls { bottom: 100px; }
+      #minimap { bottom: 260px; width: 120px; height: 120px; border-radius: 60px; }
       .right-cluster { right: 86px; }
     }
   </style>
@@ -261,6 +287,7 @@
           <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
         </svg>
       </button>
+      <button id="btn-fly" title="Fly mode (F)">&#9992;</button>
       <button id="settings-btn" title="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
@@ -285,11 +312,20 @@
     <!-- Speed HUD -->
     <div id="hud">
       <div><span id="hud-speed">0</span><span id="hud-kmh"> km/h</span></div>
+      <div id="hud-fly" style="display:none; color:#7ef; font-size:11px; margin-top:2px;">
+        &#9992; FLYING &nbsp;<span style="color:#888">Space</span>=up &nbsp;<span style="color:#888">Shift</span>=down
+      </div>
       <div class="hud-hint" id="hud-hint">
         <span>W</span><span>S</span> accel/brake &nbsp;
         <span>A</span><span>D</span> steer &nbsp;
+        <span>F</span> fly &nbsp;
         <span>scroll</span> zoom
       </div>
+    </div>
+
+    <!-- Mini-map -->
+    <div id="minimap">
+      <canvas id="minimap-canvas" width="160" height="160"></canvas>
     </div>
 
     <!-- Zoom +/- buttons (bottom-right, always visible) -->
