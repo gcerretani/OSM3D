@@ -6,20 +6,23 @@ import { ROAD_WIDTHS, ROAD_COLORS } from '../constants.js';
  * Build a merged road mesh from parsed OSM road data.
  * Uses the offset-polyline (miter-join) technique to expand centrelines into strips.
  *
- * Returns a THREE.Mesh (or Group for layered materials).
+ * @param {Array}    roads   Parsed road objects
+ * @param {Object}   proj    Projection helper
+ * @param {Function} [elevFn] Optional: elevFn(x, z) → metres above scene centre
+ * @returns {THREE.Group}
  */
-export function buildRoadMesh(roads, proj) {
+export function buildRoadMesh(roads, proj, elevFn = null) {
   const roadGeos  = [];
   const markGeos  = [];
 
   for (const road of roads) {
-    const geo = buildRoadStrip(road, proj);
+    const geo = buildRoadStrip(road, proj, elevFn);
     if (geo) roadGeos.push(geo);
 
     // Road markings (centre line) for wider roads
     const hw = road.width ? road.width / 2 : (ROAD_WIDTHS[road.highway] ?? ROAD_WIDTHS.default) / 2;
     if (hw >= 5) {
-      const mGeo = buildCentreLine(road, proj);
+      const mGeo = buildCentreLine(road, proj, elevFn);
       if (mGeo) markGeos.push(mGeo);
     }
   }
@@ -32,7 +35,8 @@ export function buildRoadMesh(roads, proj) {
     const mat  = new THREE.MeshLambertMaterial({ color: 0x3a3a4a, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
-    mesh.position.y   = 0.02; // above terrain, below markings
+    // elevation already baked into vertex Y; tiny global offset prevents z-fighting with terrain
+    mesh.position.y = 0.05;
     group.add(mesh);
   }
 
@@ -41,7 +45,7 @@ export function buildRoadMesh(roads, proj) {
     markGeos.forEach(g => g.dispose());
     const mat  = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(merged, mat);
-    mesh.position.y = 0.04;
+    mesh.position.y = 0.08;
     group.add(mesh);
   }
 
@@ -50,23 +54,23 @@ export function buildRoadMesh(roads, proj) {
 
 // ── Strip generation ──────────────────────────────────────────────────────────
 
-function buildRoadStrip(road, proj) {
+function buildRoadStrip(road, proj, elevFn) {
   const halfW = getHalfWidth(road);
   const pts   = projectAndDeduplicate(road.nodes, proj);
   if (pts.length < 2) return null;
 
-  return buildQuadStrip(pts, halfW);
+  return buildQuadStrip(pts, halfW, elevFn);
 }
 
-function buildCentreLine(road, proj) {
+function buildCentreLine(road, proj, elevFn) {
   const pts = projectAndDeduplicate(road.nodes, proj);
   if (pts.length < 2) return null;
-  return buildQuadStrip(pts, 0.15); // 0.3 m wide centre dash
+  return buildQuadStrip(pts, 0.15, elevFn); // 0.3 m wide centre dash
 }
 
 // ── Quad strip (miter join) ───────────────────────────────────────────────────
 
-function buildQuadStrip(pts, halfW) {
+function buildQuadStrip(pts, halfW, elevFn) {
   const n       = pts.length;
   const leftV   = [];
   const rightV  = [];
@@ -118,8 +122,10 @@ function buildQuadStrip(pts, halfW) {
 
   for (let i = 0; i < n; i++) {
     const L = leftV[i], R = rightV[i];
-    positions[i*6 + 0] = L.x; positions[i*6 + 1] = 0; positions[i*6 + 2] = L.z;
-    positions[i*6 + 3] = R.x; positions[i*6 + 4] = 0; positions[i*6 + 5] = R.z;
+    // Elevation sampled at the road centreline node (same for both edges)
+    const y = elevFn ? elevFn(pts[i].x, pts[i].z) : 0;
+    positions[i*6 + 0] = L.x; positions[i*6 + 1] = y; positions[i*6 + 2] = L.z;
+    positions[i*6 + 3] = R.x; positions[i*6 + 4] = y; positions[i*6 + 5] = R.z;
   }
 
   for (let i = 0; i < n - 1; i++) {

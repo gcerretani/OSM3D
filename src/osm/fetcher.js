@@ -16,11 +16,16 @@ function bboxFromCenter(lat, lng, radiusMeters) {
 
 /** Build the Overpass QL query string. */
 function buildQuery(south, west, north, east) {
+  const b = `${south},${west},${north},${east}`;
   return `[out:json][timeout:60];
 (
-  way["highway"](${south},${west},${north},${east});
-  way["building"](${south},${west},${north},${east});
-  relation["building"]["type"="multipolygon"](${south},${west},${north},${east});
+  way["highway"](${b});
+  way["building"](${b});
+  relation["building"]["type"="multipolygon"](${b});
+  way["landuse"](${b});
+  way["natural"](${b});
+  way["leisure"](${b});
+  way["waterway"~"^(river|stream|canal|drain)$"](${b});
 );
 out body;
 >;

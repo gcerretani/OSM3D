@@ -45,11 +45,11 @@ export const DEFAULT_BUILDING_HEIGHT = 10;   // meters
 export const METERS_PER_LEVEL        = 3.5;  // meters per floor
 
 // Car physics constants
-export const CAR_ACCEL       = 14;    // m/s²  acceleration
-export const CAR_BRAKE       = 22;    // m/s²  braking deceleration
+export const CAR_ACCEL       = 20;    // m/s²  acceleration
+export const CAR_BRAKE       = 28;    // m/s²  braking deceleration
 export const CAR_FRICTION    = 1.8;   // velocity damping per second (exponential)
-export const CAR_MAX_SPEED   = 30;    // m/s  (~108 km/h)
-export const CAR_MAX_REVERSE = -10;   // m/s
+export const CAR_MAX_SPEED   = 55;    // m/s  (~198 km/h)
+export const CAR_MAX_REVERSE = -15;   // m/s
 export const STEER_MAX_ANGLE = 0.45;  // radians (~25°) max wheel angle
 export const STEER_RATE      = 2.2;   // rad/s  how fast wheels turn
 export const STEER_RETURN    = 3.5;   // rad/s  how fast wheels self-center

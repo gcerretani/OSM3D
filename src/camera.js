@@ -34,15 +34,19 @@ export function createCamera() {
     setZoom(zoomFactor * (1 + delta));
   }
 
-  function update(carState, dt) {
+  function update(carState, dt, elevFn) {
     const { x, z, angle } = carState;
     const sinA = Math.sin(angle), cosA = Math.cos(angle);
     const dist  = BASE_DISTANCE * zoomFactor;
     const h     = BASE_HEIGHT   * zoomFactor;
 
+    // Terrain height at car and camera positions for correct vertical placement
+    const carElev  = elevFn ? elevFn(x, z) : 0;
+    const camElev  = elevFn ? elevFn(x - sinA * dist, z - cosA * dist) : 0;
+
     desiredPos.set(
       x - sinA * dist,
-      h,
+      Math.max(carElev + h, camElev + 2), // stay above terrain
       z - cosA * dist,
     );
 
@@ -50,7 +54,7 @@ export function createCamera() {
     const lookAhead = 5 * Math.min(zoomFactor, 1);
     desiredLook.set(
       x + sinA * lookAhead,
-      Math.max(0.5, 1.2 * zoomFactor),
+      carElev + Math.max(0.5, 1.2 * zoomFactor),
       z + cosA * lookAhead,
     );
 

@@ -21,6 +21,7 @@ export class Car {
     this.speed      = 0;   // m/s  (positive = forward)
     this.wheelAngle = 0;   // front wheel steer angle (radians)
     this.wheelRot   = 0;   // cumulative spin (for wheel animation)
+    this.elevFn     = null; // optional: elevFn(x, z) → metres
   }
 
   reset(x, z, angle = 0) {
@@ -76,11 +77,24 @@ export class Car {
     const dir       = this.speed >= 0 ? 1 : -1;
     this.angle     += turnRate * dir * dt;
 
-    // 7. Position integration
+    // 7. Slope gravity — probe terrain 3 m ahead and behind
+    if (this.elevFn) {
+      const sinA   = Math.sin(this.angle);
+      const cosA   = Math.cos(this.angle);
+      const PROBE  = 3; // metres
+      const hFront = this.elevFn(this.x + sinA * PROBE, this.z + cosA * PROBE);
+      const hBack  = this.elevFn(this.x - sinA * PROBE, this.z - cosA * PROBE);
+      // slope > 0 = going uphill in the forward direction
+      const slope  = (hFront - hBack) / (PROBE * 2);
+      // gravity decelerates uphill travel, accelerates downhill
+      this.speed  -= 9.81 * slope * dt;
+    }
+
+    // 8. Position integration
     this.x += Math.sin(this.angle) * this.speed * dt;
     this.z += Math.cos(this.angle) * this.speed * dt;
 
-    // 8. Wheel spin animation
+    // 9. Wheel spin animation
     const WHEEL_RADIUS = 0.35;
     this.wheelRot += (this.speed * dt) / WHEEL_RADIUS;
   }

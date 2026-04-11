@@ -43,15 +43,19 @@ const MAT_COLORS = {
  * Build building meshes from parsed OSM data.
  * Returns a THREE.Group containing wall and roof meshes.
  * Uses manual quad generation to avoid ExtrudeGeometry coordinate issues.
+ *
+ * @param {Array}    buildings  Parsed building objects
+ * @param {Object}   proj       Projection helper
+ * @param {Function} [elevFn]   Optional: elevFn(x, z) → metres above scene centre
  */
-export function buildBuildingMesh(buildings, proj) {
+export function buildBuildingMesh(buildings, proj, elevFn = null) {
   // We build two merged meshes: walls and roofs, both with vertex colors.
   const wallGeos = [];
   const roofGeos = [];
 
   for (const bldg of buildings) {
     try {
-      const result = buildSingle(bldg, proj);
+      const result = buildSingle(bldg, proj, elevFn);
       if (result.walls) wallGeos.push(result.walls);
       if (result.roof)  roofGeos.push(result.roof);
     } catch {
@@ -84,7 +88,7 @@ export function buildBuildingMesh(buildings, proj) {
 
 // ── Single building ───────────────────────────────────────────────────────────
 
-function buildSingle(bldg, proj) {
+function buildSingle(bldg, proj, elevFn) {
   const height = bldg.height || DEFAULT_BUILDING_HEIGHT;
 
   const [defaultWall, defaultRoof] = resolveColors(bldg);
@@ -93,6 +97,14 @@ function buildSingle(bldg, proj) {
 
   const outer = projectRing(bldg.nodes, proj);
   if (outer.length < 3) return {};
+
+  // Ground elevation at building centroid
+  let groundY = 0;
+  if (elevFn) {
+    let sx = 0, sz = 0;
+    for (const p of outer) { sx += p.x; sz += p.z; }
+    groundY = elevFn(sx / outer.length, sz / outer.length);
+  }
 
   // ── Walls ─────────────────────────────────────────────────────────────────
   // Build vertical quads for each edge of every ring (outer + holes)
@@ -115,12 +127,12 @@ function buildSingle(bldg, proj) {
       const nx = ez / len, nz = -ex / len; // perpendicular, pointing outward for CCW ring
 
       const base = wallPos.length / 3;
-      // 4 verts: a-bottom, b-bottom, b-top, a-top
+      // 4 verts: a-bottom, b-bottom, b-top, a-top (grounded at terrain elevation)
       wallPos.push(
-        a.x, 0,      a.z,
-        b.x, 0,      b.z,
-        b.x, height, b.z,
-        a.x, height, a.z,
+        a.x, groundY,          a.z,
+        b.x, groundY,          b.z,
+        b.x, groundY + height, b.z,
+        a.x, groundY + height, a.z,
       );
       for (let v = 0; v < 4; v++) {
         wallNrm.push(nx, 0, nz);
@@ -151,7 +163,7 @@ function buildSingle(bldg, proj) {
 
   const roofGeo = new THREE.ShapeGeometry(shape);
   roofGeo.rotateX(-Math.PI / 2);
-  roofGeo.translate(0, height, 0);
+  roofGeo.translate(0, groundY + height, 0);
 
   // Add vertex colors to roof
   const roofCount = roofGeo.attributes.position.count;

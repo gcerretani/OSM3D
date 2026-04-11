@@ -9,8 +9,10 @@ import { CarMesh }           from './car/carMesh.js';
 import { fetchOSMData }      from './osm/fetcher.js';
 import { parseOSMData }      from './osm/parser.js';
 import { createProjection }  from './osm/projection.js';
+import { fetchElevation }    from './osm/elevation.js';
 import { buildRoadMesh }     from './geometry/roads.js';
 import { buildBuildingMesh } from './geometry/buildings.js';
+import { buildAreaMesh }     from './geometry/areas.js';
 import { createTerrain }     from './geometry/terrain.js';
 import {
   DEFAULT_LAT,
@@ -26,7 +28,10 @@ const car      = new Car();
 const carMesh  = new CarMesh();
 
 scene.add(carMesh.group);
-scene.add(createTerrain());
+
+// Terrain is rebuilt on each loadArea() call; placeholder until first load
+let terrainMesh = createTerrain();
+scene.add(terrainMesh);
 
 // ── Window resize ────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
@@ -73,6 +78,7 @@ document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => c
 
 // ── World objects (replaced on every loadArea call) ──────────────────────────
 let worldGroup = null;
+let elevFn     = null; // current area's elevation function
 
 async function loadArea(lat, lng) {
   // Remove previous world geometry
@@ -82,16 +88,32 @@ async function loadArea(lat, lng) {
     worldGroup = null;
   }
 
-  // Fetch + parse
-  const rawData = await fetchOSMData(lat, lng, LOAD_RADIUS_METERS);
-  const proj    = createProjection(lat, lng);
-  const { roads, buildings } = parseOSMData(rawData);
+  // Fetch elevation and OSM data concurrently
+  const [rawData, newElevFn] = await Promise.all([
+    fetchOSMData(lat, lng, LOAD_RADIUS_METERS),
+    fetchElevation(lat, lng, LOAD_RADIUS_METERS),
+  ]);
+
+  elevFn = newElevFn;
+  car.elevFn = elevFn;
+
+  const proj = createProjection(lat, lng);
+  const { roads, buildings, areas } = parseOSMData(rawData);
+
+  // Rebuild terrain with real elevation
+  scene.remove(terrainMesh);
+  terrainMesh.geometry.dispose();
+  terrainMesh.material.dispose();
+  terrainMesh = createTerrain(3000, elevFn);
+  scene.add(terrainMesh);
 
   // Build geometry
-  const roadMesh     = buildRoadMesh(roads, proj);
-  const buildingMesh = buildBuildingMesh(buildings, proj);
+  const areaMesh     = buildAreaMesh(areas, proj, elevFn);
+  const roadMesh     = buildRoadMesh(roads, proj, elevFn);
+  const buildingMesh = buildBuildingMesh(buildings, proj, elevFn);
 
   worldGroup = new THREE.Group();
+  worldGroup.add(areaMesh);
   worldGroup.add(roadMesh);
   worldGroup.add(buildingMesh);
   scene.add(worldGroup);
@@ -99,10 +121,10 @@ async function loadArea(lat, lng) {
   // Place car on the first available road node
   const start = findStartPosition(roads, proj);
   car.reset(start.x, start.z, start.angle);
-  carMesh.sync(car.state);
+  carMesh.sync(car.state, elevFn);
 
   // Snap camera immediately (avoids fly-in from old position)
-  camera.update(car.state, 0);
+  camera.update(car.state, 0, elevFn);
 }
 
 // ── UI ────────────────────────────────────────────────────────────────────────
@@ -130,8 +152,8 @@ function animate() {
 
   controls.update();
   car.update(dt, controls.state);
-  carMesh.sync(car.state);
-  camera.update(car.state, dt);
+  carMesh.sync(car.state, elevFn);
+  camera.update(car.state, dt, elevFn);
 
   // Move shadow frustum to follow car
   sun.target.position.set(car.state.x, 0, car.state.z);

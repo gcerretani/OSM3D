@@ -108,11 +108,32 @@ export class CarMesh {
   /**
    * Synchronise the 3D model to the current car physics state.
    * Call once per frame after car.update().
+   *
+   * @param {Object}   state   car.state snapshot
+   * @param {Function} [elevFn] Optional: elevFn(x, z) → metres; used for Y + pitch
    */
-  sync(state) {
-    // Position and heading
-    this.group.position.set(state.x, 0, state.z);
+  sync(state, elevFn) {
+    const sinA  = Math.sin(state.angle);
+    const cosA  = Math.cos(state.angle);
+    const PROBE = 3; // metres
+
+    // Terrain height under car
+    const carY = elevFn ? elevFn(state.x, state.z) : 0;
+
+    // Pitch: sample terrain ahead/behind along the car's heading
+    let pitch = 0;
+    if (elevFn) {
+      const hFront = elevFn(state.x + sinA * PROBE, state.z + cosA * PROBE);
+      const hBack  = elevFn(state.x - sinA * PROBE, state.z - cosA * PROBE);
+      // positive X rotation = nose-down in Three.js, so negate for nose-up on uphill
+      pitch = Math.atan2(hBack - hFront, PROBE * 2);
+    }
+
+    // Position and heading — rotation order YXZ applies yaw then pitch correctly
+    this.group.rotation.order = 'YXZ';
+    this.group.position.set(state.x, carY, state.z);
     this.group.rotation.y = state.angle;
+    this.group.rotation.x = pitch;
 
     // Wheel spin (all wheels rotate around their X axis = axle)
     for (const wg of this._allWheelMeshes) {
