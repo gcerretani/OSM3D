@@ -172,6 +172,25 @@ const ui = initUI(async (lat, lng) => {
   }
 });
 
+// ── Settings panel ───────────────────────────────────────────────────────────
+{
+  const settingsBtn  = document.getElementById('settings-btn');
+  const settingsPanel = document.getElementById('settings-panel');
+  const speedSlider  = document.getElementById('setting-max-speed');
+  const speedValEl   = document.getElementById('setting-max-speed-val');
+
+  settingsBtn?.addEventListener('click', () => {
+    const open = settingsPanel.classList.toggle('visible');
+    settingsBtn.classList.toggle('active', open);
+  });
+
+  speedSlider?.addEventListener('input', () => {
+    const kmh = parseInt(speedSlider.value, 10);
+    speedValEl.textContent = `${kmh} km/h`;
+    car.maxSpeed = kmh / 3.6;
+  });
+}
+
 // ── Load default area on startup ──────────────────────────────────────────────
 isLoading = true;
 ui.showLoading('Loading OSM data…');
@@ -244,7 +263,14 @@ function _checkWorldBounds() {
 function findStartPosition(roads, proj) {
   const PREFERRED = new Set(['residential', 'secondary', 'tertiary', 'primary']);
 
+  // Two-pass: preferred types first, then any road.
+  // Within each pass pick the segment whose midpoint is CLOSEST to the origin
+  // (= the searched location), so the car spawns near the actual pin, not on a
+  // random road that happens to be parsed first.
   for (const pass of [PREFERRED, null]) {
+    let best     = null;
+    let bestDist = Infinity;
+
     for (const road of roads) {
       if (pass && !pass.has(road.highway)) continue;
       if (!road.nodes || road.nodes.length < 2) continue;
@@ -258,14 +284,19 @@ function findStartPosition(roads, proj) {
         const p1 = proj.project(n1.lat, n1.lon);
         if (!isFinite(p0.x) || !isFinite(p0.z)) continue;
 
-        const dx = p1.x - p0.x, dz = p1.z - p0.z;
-        return {
-          x:     (p0.x + p1.x) / 2,
-          z:     (p0.z + p1.z) / 2,
-          angle: Math.atan2(dx, dz),
-        };
+        const mx   = (p0.x + p1.x) / 2;
+        const mz   = (p0.z + p1.z) / 2;
+        const dist = mx * mx + mz * mz;
+
+        if (dist < bestDist) {
+          bestDist = dist;
+          const dx = p1.x - p0.x, dz = p1.z - p0.z;
+          best = { x: mx, z: mz, angle: Math.atan2(dx, dz) };
+        }
       }
     }
+
+    if (best) return best;
   }
 
   return { x: 0, z: 0, angle: 0 };

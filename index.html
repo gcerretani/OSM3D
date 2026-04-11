@@ -62,6 +62,52 @@
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
     #gps-btn svg { width: 18px; height: 18px; }
 
+    /* Settings toggle button */
+    #settings-btn {
+      width: 36px; height: 36px; flex-shrink: 0;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px; cursor: pointer;
+      color: white; display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s, color 0.15s;
+      padding: 0;
+    }
+    #settings-btn:hover  { background: rgba(180,130,255,0.25); border-color: rgba(180,130,255,0.5); }
+    #settings-btn:active,
+    #settings-btn.active { background: rgba(130,80,230,0.45); border-color: rgba(180,130,255,0.7); }
+    #settings-btn svg { width: 18px; height: 18px; }
+
+    /* Settings panel */
+    #settings-panel {
+      position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+      background: rgba(10, 10, 20, 0.92);
+      backdrop-filter: blur(8px);
+      color: white; padding: 14px 18px;
+      border-radius: 10px;
+      font-family: system-ui, sans-serif; font-size: 13px;
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+      display: none;
+      min-width: 300px;
+      z-index: 110;
+    }
+    #settings-panel.visible { display: block; }
+    .settings-title {
+      font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.45);
+      text-transform: uppercase; letter-spacing: 0.1em;
+      margin-bottom: 12px;
+    }
+    .settings-row {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 4px;
+    }
+    .settings-row label { flex: 0 0 90px; color: rgba(255,255,255,0.75); }
+    .settings-row input[type=range] { flex: 1; accent-color: #4d9fff; cursor: pointer; }
+    .settings-row .val {
+      flex: 0 0 70px; text-align: right;
+      color: #7ecfff; font-weight: 600; font-variant-numeric: tabular-nums;
+    }
+
     /* ── HUD ───────────────────────────────────────────────────────────────── */
     #hud {
       position: fixed; bottom: 24px; left: 24px;
@@ -188,6 +234,7 @@
       }
       #hud      { bottom: 200px; }
       #area-name { top: 62px; }
+      #settings-panel { top: 62px; left: 10px; right: 10px; transform: none; min-width: 0; }
       #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
       #zoom-controls { bottom: 100px; }
       .right-cluster { right: 86px; }
@@ -214,6 +261,22 @@
           <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
         </svg>
       </button>
+      <button id="settings-btn" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Settings panel (dropdown below search bar) -->
+    <div id="settings-panel">
+      <div class="settings-title">Settings</div>
+      <div class="settings-row">
+        <label for="setting-max-speed">Max speed</label>
+        <input type="range" id="setting-max-speed" min="30" max="250" step="5" value="198">
+        <span class="val" id="setting-max-speed-val">198 km/h</span>
+      </div>
     </div>
 
     <!-- Area name badge -->

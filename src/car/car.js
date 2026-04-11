@@ -22,6 +22,7 @@ export class Car {
     this.wheelAngle = 0;   // front wheel steer angle (radians)
     this.wheelRot   = 0;   // cumulative spin (for wheel animation)
     this.elevFn     = null; // optional: elevFn(x, z) → metres
+    this.maxSpeed   = CAR_MAX_SPEED; // can be changed at runtime via settings
   }
 
   reset(x, z, angle = 0) {
@@ -53,7 +54,7 @@ export class Car {
     this.speed *= Math.exp(-CAR_FRICTION * dt);
 
     // 3. Clamp speed
-    this.speed = Math.max(CAR_MAX_REVERSE, Math.min(CAR_MAX_SPEED, this.speed));
+    this.speed = Math.max(CAR_MAX_REVERSE, Math.min(this.maxSpeed, this.speed));
 
     // 4. Dead-zone — stop micro-oscillation
     if (Math.abs(this.speed) < 0.04) this.speed = 0;
@@ -72,7 +73,7 @@ export class Car {
     this.wheelAngle += Math.sign(delta) * Math.min(Math.abs(delta), maxDelta);
 
     // 6. Yaw — turn rate scales with speed so the car can't spin in place
-    const speedNorm = Math.abs(this.speed) / CAR_MAX_SPEED;
+    const speedNorm = Math.abs(this.speed) / this.maxSpeed;
     const turnRate  = this.wheelAngle * 2.0 * Math.min(speedNorm, 1);
     const dir       = this.speed >= 0 ? 1 : -1;
     this.angle     += turnRate * dir * dt;
