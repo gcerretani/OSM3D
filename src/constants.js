@@ -53,3 +53,40 @@ export const CAR_MAX_REVERSE = -15;   // m/s
 export const STEER_MAX_ANGLE = 0.45;  // radians (~25°) max wheel angle
 export const STEER_RATE      = 2.2;   // rad/s  how fast wheels turn
 export const STEER_RETURN    = 3.5;   // rad/s  how fast wheels self-center
+
+// Railway widths (half-width in metres)
+export const RAILWAY_WIDTHS = {
+  rail:         1.25,
+  narrow_gauge: 1.05,
+  tram:         0.90,
+  light_rail:   0.90,
+  subway:       1.10,
+  default:      1.25,
+};
+export const RAILWAY_COLOR            = 0x555560;
+export const RAILWAY_SLEEPER_COLOR    = 0x6b4020;
+export const RAILWAY_SLEEPER_SPACING  = 5;   // metres between sleepers
+
+// Barrier specs (height in metres)
+export const BARRIER_SPECS = {
+  wall:           { color: 0xa09088, height: 1.4 },
+  fence:          { color: 0x606060, height: 1.2 },
+  hedge:          { color: 0x3a7030, height: 1.6 },
+  retaining_wall: { color: 0x8a8070, height: 2.0 },
+  guard_rail:     { color: 0x808090, height: 0.8 },
+};
+
+// Bridge geometry
+export const BRIDGE_LIFT_BASE       = 6;   // metres of clearance for layer=1
+export const BRIDGE_LIFT_PER_LAYER  = 4;   // additional metres per layer above 1
+export const BRIDGE_PILLAR_SPACING  = 20;  // metres between support pillars
+export const BRIDGE_DECK_COLOR      = 0x888890;
+export const BRIDGE_PILLAR_COLOR    = 0x909090;
+
+// Tree geometry
+export const TREE_ROW_SPACING       = 9;          // metres between trees on tree_row
+export const TREE_DEFAULT_HEIGHT    = 7;           // metres
+export const TREE_TRUNK_COLOR       = 0x6b4c2a;
+export const TREE_FOLIAGE_DECIDUOUS = 0x3d9a2a;
+export const TREE_FOLIAGE_CONIFER   = 0x1a5c10;
+export const TREE_FOLIAGE_DEFAULT   = 0x2d7a1f;

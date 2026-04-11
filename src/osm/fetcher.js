@@ -26,6 +26,10 @@ function buildQuery(south, west, north, east) {
   way["natural"](${b});
   way["leisure"](${b});
   way["waterway"~"^(river|stream|canal|drain)$"](${b});
+  way["railway"~"^(rail|tram|light_rail|narrow_gauge|subway)$"](${b});
+  way["barrier"~"^(wall|fence|hedge|retaining_wall|guard_rail)$"](${b});
+  node["natural"="tree"](${b});
+  node["amenity"="fountain"](${b});
 );
 out body;
 >;

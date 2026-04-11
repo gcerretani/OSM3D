@@ -1,46 +1,61 @@
 /**
- * Parse a raw Overpass API JSON response into structured road, building, and area data.
+ * Parse a raw Overpass API JSON response into structured data for all rendered elements.
  *
- * Returns: { roads: Road[], buildings: Building[], areas: Area[] }
- *
- * Road:     { id, highway, name, oneway, nodes: [{lat, lon}] }
- * Building: { id, height, nodes: [{lat, lon}], holes: [{lat, lon}][] }
- * Area:     { id, areaType, nodes: [{lat, lon}] }
- *           areaType: 'park'|'forest'|'water'|'grass'|'farmland'|'beach'|'pitch'|…
+ * Returns:
+ *   roads[]      – { id, highway, name, oneway, width, bridge, layer, nodes }
+ *   buildings[]  – { id, height, buildingType, wallColor, roofColor, …, nodes, holes }
+ *   areas[]      – { id, areaType, nodes }
+ *   trees[]      – { id, lat, lon, height, leafType }      (node features)
+ *   treeRows[]   – { id, nodes }                           (way features)
+ *   railways[]   – { id, railType, bridge, layer, nodes }
+ *   barriers[]   – { id, barrierType, nodes }
+ *   fountains[]  – { id, lat, lon }                        (node features)
  */
 
-// Highway values that are not useful for driving
+// Highway values to skip (non-drivable / irrelevant)
 const IGNORED_HIGHWAY = new Set([
   'footway', 'steps', 'elevator', 'corridor',
   'proposed', 'construction', 'abandoned',
   'platform', 'raceway', 'escape', 'bus_guideway',
 ]);
 
-// Landuse values that produce visible ground areas
+// Railway values to render
+const RAILWAY_TYPES = new Set([
+  'rail', 'tram', 'light_rail', 'narrow_gauge', 'subway',
+]);
+
+// Barrier values to render
+const BARRIER_TYPES = new Set([
+  'wall', 'fence', 'hedge', 'retaining_wall', 'guard_rail',
+]);
+
+// ── Area tag sets ──────────────────────────────────────────────────────────────
+
 const AREA_LANDUSE = new Set([
   'forest', 'wood', 'grass', 'meadow', 'village_green', 'park', 'garden',
   'recreation_ground', 'farmland', 'farmyard', 'allotments', 'orchard', 'vineyard',
   'cemetery', 'residential', 'commercial', 'industrial', 'retail',
   'construction', 'brownfield', 'greenfield', 'military',
-  'basin', 'reservoir', 'pond', 'water',
-  'beach', 'sand',
+  'basin', 'reservoir', 'pond', 'water', 'beach', 'sand',
 ]);
 
-// Natural values that produce visible ground areas
 const AREA_NATURAL = new Set([
   'wood', 'scrub', 'heath', 'grassland', 'tundra',
   'water', 'wetland', 'beach', 'sand', 'bare_rock', 'scree',
 ]);
 
-// Leisure values that produce visible ground areas
 const AREA_LEISURE = new Set([
   'park', 'garden', 'nature_reserve', 'common',
   'pitch', 'track', 'golf_course',
   'playground', 'recreation_ground', 'sports_centre',
 ]);
 
+// ── Main parser ────────────────────────────────────────────────────────────────
+
 export function parseOSMData(osmJson) {
-  if (!osmJson?.elements) return { roads: [], buildings: [], areas: [] };
+  if (!osmJson?.elements) {
+    return { roads: [], buildings: [], areas: [], trees: [], treeRows: [], railways: [], barriers: [], fountains: [] };
+  }
 
   // 1. Build a node lookup map: id → {lat, lon}
   const nodeMap = new Map();
@@ -59,8 +74,34 @@ export function parseOSMData(osmJson) {
   const roads     = [];
   const buildings = [];
   const areas     = [];
+  const trees     = [];
+  const treeRows  = [];
+  const railways  = [];
+  const barriers  = [];
+  const fountains = [];
 
   for (const el of osmJson.elements) {
+
+    // ── Node features ──────────────────────────────────────────────────────────
+    if (el.type === 'node' && el.lat !== undefined) {
+      const tags = el.tags || {};
+
+      if (tags.natural === 'tree') {
+        trees.push({
+          id:       el.id,
+          lat:      el.lat,
+          lon:      el.lon,
+          height:   parseFloat(tags.height) || null,
+          leafType: tags.leaf_type || null, // 'broadleaved' | 'needleleaved'
+        });
+      }
+
+      if (tags.amenity === 'fountain') {
+        fountains.push({ id: el.id, lat: el.lat, lon: el.lon });
+      }
+    }
+
+    // ── Way features ───────────────────────────────────────────────────────────
     if (el.type === 'way') {
       const tags = el.tags || {};
 
@@ -74,13 +115,48 @@ export function parseOSMData(osmJson) {
             name:    tags.name || null,
             oneway:  tags.oneway === 'yes',
             width:   parseFloat(tags.width) || null,
+            bridge:  tags.bridge === 'yes',
+            layer:   parseInt(tags.layer) || 0,
             nodes,
           });
         }
       }
 
+      // --- Railways ---
+      if (tags.railway && RAILWAY_TYPES.has(tags.railway)) {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 2) {
+          railways.push({
+            id:       el.id,
+            railType: tags.railway,
+            bridge:   tags.bridge === 'yes',
+            layer:    parseInt(tags.layer) || 0,
+            nodes,
+          });
+        }
+      }
+
+      // --- Barriers ---
+      if (tags.barrier && BARRIER_TYPES.has(tags.barrier)) {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 2) {
+          barriers.push({
+            id:          el.id,
+            barrierType: tags.barrier,
+            nodes,
+          });
+        }
+      }
+
+      // --- Tree rows (already fetched by way["natural"]) ---
+      if (tags.natural === 'tree_row') {
+        const nodes = resolveNodes(el.nodes, nodeMap);
+        if (nodes.length >= 2) {
+          treeRows.push({ id: el.id, nodes });
+        }
+      }
+
       // --- Ground areas (landuse / natural / leisure) ---
-      // Only include closed ways (first node == last node) with enough vertices
       const isClosed = el.nodes?.length >= 4 &&
                        el.nodes[0] === el.nodes[el.nodes.length - 1];
       if (isClosed) {
@@ -112,7 +188,7 @@ export function parseOSMData(osmJson) {
       }
     }
 
-    // --- Multipolygon buildings (relations) ---
+    // ── Multipolygon buildings (relations) ─────────────────────────────────────
     if (el.type === 'relation' && el.tags?.building) {
       const outerWays = [];
       const innerWays = [];
@@ -150,10 +226,10 @@ export function parseOSMData(osmJson) {
     }
   }
 
-  return { roads, buildings, areas };
+  return { roads, buildings, areas, trees, treeRows, railways, barriers, fountains };
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
 function resolveNodes(nodeIds, nodeMap) {
   if (!nodeIds) return [];
@@ -183,23 +259,21 @@ function extractHeight(tags) {
 
 /**
  * Stitch an array of node-arrays (way segments) into a single closed ring.
- * Handles the common case where a multipolygon outer boundary is split across
- * multiple ways.
  */
 function stitchRings(waySegments) {
   if (waySegments.length === 0) return null;
   if (waySegments.length === 1) return waySegments[0];
 
-  const chain    = [...waySegments[0]];
+  const chain     = [...waySegments[0]];
   const remaining = waySegments.slice(1);
-  const EPS      = 1e-6; // degrees ≈ 0.1 m
+  const EPS       = 1e-6;
 
   while (remaining.length > 0) {
     const tail = chain[chain.length - 1];
     let found  = false;
 
     for (let i = 0; i < remaining.length; i++) {
-      const seg = remaining[i];
+      const seg  = remaining[i];
       const head = seg[0];
       const end  = seg[seg.length - 1];
 
@@ -216,8 +290,7 @@ function stitchRings(waySegments) {
         break;
       }
     }
-
-    if (!found) break; // Cannot extend chain further
+    if (!found) break;
   }
 
   return chain.length >= 3 ? chain : null;
@@ -227,16 +300,10 @@ function close(a, b, eps) {
   return Math.abs(a.lat - b.lat) < eps && Math.abs(a.lon - b.lon) < eps;
 }
 
-/**
- * Determine the area type string from OSM tags, or return null if not an area
- * we want to draw.
- */
 function _resolveAreaType(tags) {
   if (tags.landuse && AREA_LANDUSE.has(tags.landuse)) return tags.landuse;
   if (tags.natural && AREA_NATURAL.has(tags.natural)) return tags.natural;
   if (tags.leisure && AREA_LEISURE.has(tags.leisure)) return tags.leisure;
-  // Waterways tagged as area
-  if (tags.water)    return 'water';
-  if (tags.waterway) return 'water';
+  if (tags.water || tags.waterway) return 'water';
   return null;
 }

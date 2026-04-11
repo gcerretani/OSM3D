@@ -14,6 +14,11 @@ import { buildRoadMesh }     from './geometry/roads.js';
 import { buildBuildingMesh } from './geometry/buildings.js';
 import { buildAreaMesh }     from './geometry/areas.js';
 import { createTerrain }     from './geometry/terrain.js';
+import { buildTreeMesh }     from './geometry/trees.js';
+import { buildRailwayMesh }  from './geometry/railways.js';
+import { buildBarrierMesh }  from './geometry/barriers.js';
+import { buildBridgeMesh }   from './geometry/bridges.js';
+import { buildAmenityMesh }  from './geometry/amenities.js';
 import {
   DEFAULT_LAT,
   DEFAULT_LNG,
@@ -98,7 +103,7 @@ async function loadArea(lat, lng) {
   car.elevFn = elevFn;
 
   const proj = createProjection(lat, lng);
-  const { roads, buildings, areas } = parseOSMData(rawData);
+  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains } = parseOSMData(rawData);
 
   // Rebuild terrain with real elevation
   scene.remove(terrainMesh);
@@ -107,15 +112,25 @@ async function loadArea(lat, lng) {
   terrainMesh = createTerrain(3000, elevFn);
   scene.add(terrainMesh);
 
-  // Build geometry
+  // Build geometry — order: ground → roads → rail → barriers → buildings → bridges → trees → amenities
   const areaMesh     = buildAreaMesh(areas, proj, elevFn);
   const roadMesh     = buildRoadMesh(roads, proj, elevFn);
+  const railwayMesh  = buildRailwayMesh(railways, proj, elevFn);
+  const barrierMesh  = buildBarrierMesh(barriers, proj, elevFn);
   const buildingMesh = buildBuildingMesh(buildings, proj, elevFn);
+  const bridgeMesh   = buildBridgeMesh(roads, proj, elevFn);
+  const treeMesh     = buildTreeMesh(trees, treeRows, proj, elevFn);
+  const amenityMesh  = buildAmenityMesh(fountains, buildings, proj, elevFn);
 
   worldGroup = new THREE.Group();
   worldGroup.add(areaMesh);
   worldGroup.add(roadMesh);
+  worldGroup.add(railwayMesh);
+  worldGroup.add(barrierMesh);
   worldGroup.add(buildingMesh);
+  worldGroup.add(bridgeMesh);
+  worldGroup.add(treeMesh);
+  worldGroup.add(amenityMesh);
   scene.add(worldGroup);
 
   // Place car on the first available road node

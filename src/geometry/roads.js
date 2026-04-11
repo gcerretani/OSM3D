@@ -16,12 +16,17 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
   const markGeos  = [];
 
   for (const road of roads) {
-    const geo = buildRoadStrip(road, proj, elevFn);
+    // Bridges: wrap elevFn to add vertical clearance above terrain
+    const roadElev = road.bridge
+      ? _bridgeElevFn(elevFn, road.layer)
+      : elevFn;
+
+    const geo = buildRoadStrip(road, proj, roadElev);
     if (geo) roadGeos.push(geo);
 
-    // Road markings (centre line) for wider roads
+    // Road markings (centre line) for wider, non-bridge roads
     const hw = road.width ? road.width / 2 : (ROAD_WIDTHS[road.highway] ?? ROAD_WIDTHS.default) / 2;
-    if (hw >= 5) {
+    if (hw >= 5 && !road.bridge) {
       const mGeo = buildCentreLine(road, proj, elevFn);
       if (mGeo) markGeos.push(mGeo);
     }
@@ -70,7 +75,8 @@ function buildCentreLine(road, proj, elevFn) {
 
 // ── Quad strip (miter join) ───────────────────────────────────────────────────
 
-function buildQuadStrip(pts, halfW, elevFn) {
+/** Exported for reuse in railways.js and barriers.js */
+export function buildQuadStrip(pts, halfW, elevFn) {
   const n       = pts.length;
   const leftV   = [];
   const rightV  = [];
@@ -147,7 +153,8 @@ function getHalfWidth(road) {
   return (ROAD_WIDTHS[road.highway] ?? ROAD_WIDTHS.default) / 2;
 }
 
-function projectAndDeduplicate(nodes, proj) {
+/** Exported for reuse in railways.js, barriers.js */
+export function projectAndDeduplicate(nodes, proj) {
   const result = [];
   for (const n of nodes) {
     if (n.lat === undefined || n.lon === undefined) continue;
@@ -163,9 +170,15 @@ function projectAndDeduplicate(nodes, proj) {
   return result;
 }
 
-/** Unit direction vector from a to b. */
-function segDir(a, b) {
+/** Unit direction vector from a to b. Exported for reuse. */
+export function segDir(a, b) {
   const dx = b.x - a.x, dz = b.z - a.z;
   const len = Math.sqrt(dx*dx + dz*dz) || 1;
   return { nx: dx/len, nz: dz/len };
+}
+
+/** Wrap an elevFn to add bridge vertical clearance. */
+function _bridgeElevFn(elevFn, layer) {
+  const lift = 6 + Math.max(0, (layer - 1)) * 4; // 6m base + 4m per extra layer
+  return (x, z) => (elevFn ? elevFn(x, z) : 0) + lift;
 }
