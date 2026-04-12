@@ -213,17 +213,17 @@
       position: fixed; bottom: 24px; left: 24px;
       background: rgba(10, 10, 20, 0.78);
       backdrop-filter: blur(6px);
-      color: white; padding: 12px 16px;
+      color: white; padding: 8px 14px;
       border-radius: 8px;
-      font-family: 'Courier New', monospace; font-size: 13px;
+      font-family: 'Courier New', monospace;
       border: 1px solid rgba(255,255,255,0.1);
       box-shadow: 0 2px 12px rgba(0,0,0,0.3);
-      line-height: 1.8;
+      line-height: 1; min-width: 80px;
     }
-    #hud-speed { font-size: 22px; font-weight: bold; color: #7ecfff; }
-    #hud-kmh   { font-size: 11px; color: #aaa; margin-left: 2px; }
-    .hud-hint  { margin-top: 6px; font-size: 11px; color: #888; }
-    .hud-hint span { color: #bbb; background: rgba(255,255,255,0.1); padding: 1px 5px; border-radius: 3px; }
+    #hud-speed-row { display: flex; align-items: baseline; gap: 4px; }
+    #hud-speed { font-size: 28px; font-weight: bold; color: #7ecfff; font-variant-numeric: tabular-nums; }
+    #hud-kmh   { font-size: 11px; color: #aaa; }
+    #hud-odo   { font-size: 11px; color: #666; margin-top: 5px; font-variant-numeric: tabular-nums; }
 
     /* ── Zoom controls ─────────────────────────────────────────────────────── */
     #zoom-controls {
@@ -378,11 +378,10 @@
       #menu-btn { display: flex; }
       /* Desktop settings dropdown hidden on mobile (content is in side menu) */
       #settings-panel { display: none !important; }
-      /* HUD: smaller on mobile to save vertical space */
-      #hud { bottom: 200px; padding: 8px 12px; font-size: 11px; line-height: 1.5; }
-      #hud-speed { font-size: 15px; }
-      #hud-kmh   { font-size: 10px; }
-      .hud-hint  { margin-top: 3px; font-size: 10px; }
+      /* HUD: smaller on mobile */
+      #hud { bottom: 200px; padding: 6px 10px; }
+      #hud-speed { font-size: 20px; }
+      #hud-odo   { font-size: 10px; margin-top: 3px; }
       #area-name { top: 62px; }
       #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
       #zoom-controls { bottom: 100px; }
@@ -447,16 +446,11 @@
 
     <!-- Speed HUD -->
     <div id="hud">
-      <div><span id="hud-speed">0</span><span id="hud-kmh"> km/h</span></div>
-      <div id="hud-fly" style="display:none; color:#7ef; font-size:11px; margin-top:2px;">
-        &#9992; FLYING &nbsp;<span style="color:#888">Space</span>=up &nbsp;<span style="color:#888">Shift</span>=down
+      <div id="hud-speed-row">
+        <span id="hud-speed">0</span>
+        <span id="hud-kmh">km/h</span>
       </div>
-      <div class="hud-hint" id="hud-hint">
-        <span>W</span><span>S</span> accel/brake &nbsp;
-        <span>A</span><span>D</span> steer &nbsp;
-        <span>F</span> fly &nbsp;
-        <span>scroll</span> zoom
-      </div>
+      <div id="hud-odo">0 m</div>
     </div>
 
     <!-- Mini-map -->

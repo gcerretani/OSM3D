@@ -28,6 +28,7 @@ export class Car {
     this.altSpeed   = 0;      // vertical speed (m/s)
     this.collidables = [];    // [{ax,az,bx,bz}] wall segments from main.js
     this.noClip      = true;  // default: pass through objects; set false to enable collisions
+    this.odometer    = 0;     // total distance driven in metres
   }
 
   reset(x, z, angle = 0) {
@@ -111,6 +112,9 @@ export class Car {
     // 11. Wheel spin animation
     const WHEEL_RADIUS = 0.35;
     this.wheelRot += (this.speed * dt) / WHEEL_RADIUS;
+
+    // 12. Odometer — accumulate total distance driven
+    this.odometer += Math.abs(this.speed) * dt;
   }
 
   /** Resolve penetration against collidable wall segments. */
@@ -157,6 +161,7 @@ export class Car {
       wheelAngle: this.wheelAngle,
       wheelRot:   this.wheelRot,
       flying:     this.flying,
+      odometer:   this.odometer,
     };
   }
 }

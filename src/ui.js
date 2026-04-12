@@ -14,6 +14,7 @@ export function initUI(onLoadArea) {
   const loadingText = document.getElementById('loading-text');
   const errorToast  = document.getElementById('error-toast');
   const hudSpeed    = document.getElementById('hud-speed');
+  const hudOdo      = document.getElementById('hud-odo');
   const areaName    = document.getElementById('area-name');
 
   // ── Search by text ────────────────────────────────────────────────────────
@@ -117,6 +118,14 @@ export function initUI(onLoadArea) {
 
   function updateHUD(carState) {
     hudSpeed.textContent = Math.abs(Math.round(carState.speed * 3.6));
+    if (hudOdo) {
+      const m  = carState.odometer;
+      const km = m / 1000;
+      hudOdo.textContent = m < 1000  ? Math.round(m)      + ' m'
+                         : km < 10   ? km.toFixed(2)       + ' km'
+                         : km < 100  ? km.toFixed(1)       + ' km'
+                         :             Math.round(km)      + ' km';
+    }
   }
 
   /** Non-blocking status badge — used for seamless auto-reload notifications. */
