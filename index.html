@@ -299,7 +299,7 @@
       box-shadow: 0 4px 16px rgba(0,0,0,0.5);
       pointer-events: none;
     }
-    #minimap-canvas { display: block; }
+    #minimap-canvas { display: block; width: 100%; height: 100%; }
 
     /* ── Touch drive controls ──────────────────────────────────────────────── */
     #touch-controls {
@@ -337,6 +337,33 @@
       transform: scale(0.93);
     }
 
+    /* ── Fly vertical touch controls ─────────────────────────────────────────── */
+    #fly-touch-cluster {
+      left: 50%; transform: translateX(-50%);
+      flex-direction: column; align-items: center;
+      display: none; /* shown via JS when flying + touch device */
+    }
+    #fly-touch-cluster.visible { display: flex; }
+    .fly-btn {
+      width: 60px; height: 60px; font-size: 22px;
+      background: rgba(30, 150, 255, 0.18);
+      border-color: rgba(100, 200, 255, 0.35);
+    }
+    .fly-btn.active {
+      background: rgba(30, 150, 255, 0.5);
+      border-color: rgba(100, 220, 255, 0.7);
+    }
+
+    /* ── Beta badge ──────────────────────────────────────────────────────────── */
+    .beta-badge {
+      font-size: 9px; font-weight: 700;
+      background: rgba(255,180,0,0.2); color: #ffb300;
+      border: 1px solid rgba(255,180,0,0.4);
+      border-radius: 3px; padding: 1px 4px;
+      vertical-align: middle; text-transform: uppercase; letter-spacing: 0.05em;
+      margin-left: 2px;
+    }
+
     /* ── Responsive ─────────────────────────────────────────────────────────── */
     @media (max-width: 480px) {
       #search-panel {
@@ -351,7 +378,11 @@
       #menu-btn { display: flex; }
       /* Desktop settings dropdown hidden on mobile (content is in side menu) */
       #settings-panel { display: none !important; }
-      #hud      { bottom: 200px; }
+      /* HUD: smaller on mobile to save vertical space */
+      #hud { bottom: 200px; padding: 8px 12px; font-size: 11px; line-height: 1.5; }
+      #hud-speed { font-size: 15px; }
+      #hud-kmh   { font-size: 10px; }
+      .hud-hint  { margin-top: 3px; font-size: 10px; }
       #area-name { top: 62px; }
       #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
       #zoom-controls { bottom: 100px; }
@@ -406,9 +437,8 @@
         <span class="val" id="setting-max-speed-val">198 km/h</span>
       </div>
       <div class="settings-row">
-        <label for="setting-noclip">No clip</label>
-        <input type="checkbox" id="setting-noclip">
-        <span class="hint">passa attraverso gli oggetti</span>
+        <label for="setting-collisions">Abilita urti <span class="beta-badge">beta</span></label>
+        <input type="checkbox" id="setting-collisions">
       </div>
     </div>
 
@@ -454,6 +484,11 @@
       <div class="touch-cluster left-cluster">
         <div class="touch-btn" id="btn-left">&#9664;</div>
         <div class="touch-btn" id="btn-right">&#9654;</div>
+      </div>
+      <!-- Fly vertical controls — shown only during fly mode -->
+      <div class="touch-cluster" id="fly-touch-cluster">
+        <div class="touch-btn fly-btn" id="btn-fly-up">&#8593;</div>
+        <div class="touch-btn fly-btn" id="btn-fly-down">&#8595;</div>
       </div>
       <div class="touch-cluster right-cluster">
         <div class="touch-btn" id="btn-gas">&#9650;</div>
@@ -501,11 +536,10 @@
           <span class="val" id="side-max-speed-val">198 km/h</span>
         </div>
 
-        <!-- No clip -->
+        <!-- Collisions toggle -->
         <div class="side-menu-row">
-          <label for="side-noclip">No clip</label>
-          <input type="checkbox" id="side-noclip">
-          <span class="hint">passa attraverso</span>
+          <label for="side-collisions">Abilita urti <span class="beta-badge">beta</span></label>
+          <input type="checkbox" id="side-collisions">
         </div>
 
       </div>

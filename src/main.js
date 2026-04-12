@@ -182,7 +182,7 @@ const ui = initUI(async (lat, lng) => {
   const settingsPanel = document.getElementById('settings-panel');
   const speedSlider   = document.getElementById('setting-max-speed');
   const speedValEl    = document.getElementById('setting-max-speed-val');
-  const noclipCheck   = document.getElementById('setting-noclip');
+  const collisionsCheck = document.getElementById('setting-collisions');
 
   settingsBtn?.addEventListener('click', () => {
     const open = settingsPanel.classList.toggle('visible');
@@ -200,25 +200,26 @@ const ui = initUI(async (lat, lng) => {
     if (sideVal)    sideVal.textContent = `${kmh} km/h`;
   }
 
-  function applyNoClip(checked) {
-    car.noClip = checked;
-    if (noclipCheck) noclipCheck.checked = checked;
-    const sideCheck = document.getElementById('side-noclip');
+  // checked = "Abilita urti" = collisions ON → noClip = false
+  function applyCollisions(checked) {
+    car.noClip = !checked;
+    if (collisionsCheck) collisionsCheck.checked = checked;
+    const sideCheck = document.getElementById('side-collisions');
     if (sideCheck) sideCheck.checked = checked;
   }
 
   speedSlider?.addEventListener('input', () =>
     applyMaxSpeed(parseInt(speedSlider.value, 10)));
 
-  noclipCheck?.addEventListener('change', () =>
-    applyNoClip(noclipCheck.checked));
+  collisionsCheck?.addEventListener('change', () =>
+    applyCollisions(collisionsCheck.checked));
 
   // Mobile side-menu controls
   document.getElementById('side-max-speed')?.addEventListener('input', (e) =>
     applyMaxSpeed(parseInt(e.target.value, 10)));
 
-  document.getElementById('side-noclip')?.addEventListener('change', (e) =>
-    applyNoClip(e.target.checked));
+  document.getElementById('side-collisions')?.addEventListener('change', (e) =>
+    applyCollisions(e.target.checked));
 }
 
 // ── Airplane mode toggle ──────────────────────────────────────────────────────
@@ -230,6 +231,8 @@ function toggleFly() {
   flyBtn?.classList.toggle('active', car.flying);
   document.getElementById('side-fly-btn')?.classList.toggle('active', car.flying);
   document.getElementById('hud-fly')?.style.setProperty('display', car.flying ? 'block' : 'none');
+  // Show/hide vertical fly buttons on touch devices
+  document.getElementById('fly-touch-cluster')?.classList.toggle('visible', car.flying);
 }
 
 flyBtn?.addEventListener('click', toggleFly);

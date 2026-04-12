@@ -64,9 +64,13 @@ export class Minimap {
 
     ctx.clearRect(0, 0, W, W);
 
-    // ── Draw tiles ──────────────────────────────────────────────────────────
+    // ── Draw tiles (rotated so car heading always faces canvas top) ──────────
+    // angle=0 → facing south; rotating map by (angle−π) makes heading point up.
     const tileSize = TILE_PX * scale; // size of one tile on canvas in px
 
+    ctx.save();
+    ctx.translate(W / 2, W / 2);
+    ctx.rotate(carState.angle - Math.PI);
     for (let dy = -3; dy <= 3; dy++) {
       for (let dx = -3; dx <= 3; dx++) {
         const tx = Math.floor(carTX) + dx;
@@ -75,24 +79,22 @@ export class Minimap {
         const img = this._cache.get(key);
         if (!img || img === 'loading' || img === 'error') continue;
 
-        // Canvas position of the tile's NW corner (relative to car at centre)
-        const px = W / 2 + (tx - carTX) * tileSize;
-        const py = W / 2 + (ty - carTY) * tileSize;
+        // Tile offset from car (car is at origin after translate)
+        const px = (tx - carTX) * tileSize;
+        const py = (ty - carTY) * tileSize;
         ctx.drawImage(img, px, py, tileSize, tileSize);
       }
     }
+    ctx.restore();
 
-    // ── Car triangle ────────────────────────────────────────────────────────
-    // angle=0 → south (+Z scene = +Y canvas). Canvas rotate CW, Three.js CCW.
-    // Correct formula: ctx.rotate(angle − π) makes nose point in heading direction.
+    // ── Car triangle — always at centre pointing up (heading direction) ─────
     ctx.save();
     ctx.translate(W / 2, W / 2);
-    ctx.rotate(carState.angle - Math.PI);
     ctx.fillStyle   = '#ff3333';
     ctx.strokeStyle = 'white';
     ctx.lineWidth   = 1.5;
     ctx.beginPath();
-    ctx.moveTo(0, -8);   // nose (forward)
+    ctx.moveTo(0, -8);   // nose (up = heading)
     ctx.lineTo(-5,  5);
     ctx.lineTo( 5,  5);
     ctx.closePath();
