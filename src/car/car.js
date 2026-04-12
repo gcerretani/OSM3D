@@ -27,7 +27,7 @@ export class Car {
     this.flying     = false;  // airplane mode
     this.altSpeed   = 0;      // vertical speed (m/s)
     this.collidables = [];    // [{ax,az,bx,bz}] wall segments from main.js
-    this.noClip      = false; // when true, skip collision detection
+    this.noClip      = true;  // default: pass through objects; set false to enable collisions
   }
 
   reset(x, z, angle = 0) {

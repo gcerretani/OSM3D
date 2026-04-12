@@ -14,7 +14,7 @@ export class Controls {
     };
 
     this._keys   = new Set();
-    this._touch  = { forward: false, backward: false, left: false, right: false };
+    this._touch  = { forward: false, backward: false, left: false, right: false, flyUp: false, flyDown: false };
 
     this._setupKeyboard();
     this._setupTouch();
@@ -54,10 +54,12 @@ export class Controls {
 
     // Map button id → state key
     const BTN_MAP = {
-      'btn-left':  'left',
-      'btn-right': 'right',
-      'btn-gas':   'forward',
-      'btn-brake': 'backward',
+      'btn-left':     'left',
+      'btn-right':    'right',
+      'btn-gas':      'forward',
+      'btn-brake':    'backward',
+      'btn-fly-up':   'flyUp',
+      'btn-fly-down': 'flyDown',
     };
 
     for (const [id, action] of Object.entries(BTN_MAP)) {
@@ -107,7 +109,7 @@ export class Controls {
     this.state.backward = k.has('KeyS') || k.has('ArrowDown')  || t.backward;
     this.state.left     = k.has('KeyA') || k.has('ArrowLeft')  || t.left;
     this.state.right    = k.has('KeyD') || k.has('ArrowRight') || t.right;
-    this.state.flyUp    = k.has('Space');
-    this.state.flyDown  = k.has('ShiftLeft') || k.has('ShiftRight');
+    this.state.flyUp    = k.has('Space')    || t.flyUp;
+    this.state.flyDown  = k.has('ShiftLeft') || k.has('ShiftRight') || t.flyDown;
   }
 }
