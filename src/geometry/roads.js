@@ -21,7 +21,8 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
       ? _bridgeElevFn(elevFn, road.layer)
       : elevFn;
 
-    const geo = buildRoadStrip(road, proj, roadElev);
+    const colorHex = ROAD_COLORS[road.highway] ?? ROAD_COLORS.default;
+    const geo = buildRoadStrip(road, proj, roadElev, colorHex);
     if (geo) roadGeos.push(geo);
 
     // Road markings (centre line) for wider, non-bridge roads
@@ -37,7 +38,12 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
   if (roadGeos.length > 0) {
     const merged = mergeGeometries(roadGeos, false);
     roadGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({ color: 0x3a3a4a, side: THREE.DoubleSide });
+    const mat  = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     // elevation already baked into vertex Y; tiny global offset prevents z-fighting with terrain
@@ -59,24 +65,24 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
 
 // ── Strip generation ──────────────────────────────────────────────────────────
 
-function buildRoadStrip(road, proj, elevFn) {
+function buildRoadStrip(road, proj, elevFn, colorHex) {
   const halfW = getHalfWidth(road);
   const pts   = projectAndDeduplicate(road.nodes, proj);
   if (pts.length < 2) return null;
 
-  return buildQuadStrip(pts, halfW, elevFn);
+  return buildQuadStrip(pts, halfW, elevFn, colorHex);
 }
 
 function buildCentreLine(road, proj, elevFn) {
   const pts = projectAndDeduplicate(road.nodes, proj);
   if (pts.length < 2) return null;
-  return buildQuadStrip(pts, 0.15, elevFn); // 0.3 m wide centre dash
+  return buildQuadStrip(pts, 0.15, elevFn); // 0.3 m wide centre dash — no colour attribute
 }
 
 // ── Quad strip (miter join) ───────────────────────────────────────────────────
 
 /** Exported for reuse in railways.js and barriers.js */
-export function buildQuadStrip(pts, halfW, elevFn) {
+export function buildQuadStrip(pts, halfW, elevFn, colorHex) {
   const n       = pts.length;
   const leftV   = [];
   const rightV  = [];
@@ -143,6 +149,18 @@ export function buildQuadStrip(pts, halfW, elevFn) {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+
+  if (colorHex !== undefined) {
+    const c      = new THREE.Color(colorHex);
+    const colors = new Float32Array(n * 2 * 3);
+    for (let i = 0; i < n * 2; i++) {
+      colors[i * 3]     = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
   return geo;
 }
 

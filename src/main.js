@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass }        from 'three/addons/postprocessing/SSAOPass.js';
+import { OutputPass }      from 'three/addons/postprocessing/OutputPass.js';
 
 import { createScene }       from './scene.js';
 import { createCamera }      from './camera.js';
@@ -12,7 +16,7 @@ import { createProjection }  from './osm/projection.js';
 import { fetchElevation }    from './osm/elevation.js';
 import { buildRoadMesh }     from './geometry/roads.js';
 import { buildBuildingMesh } from './geometry/buildings.js';
-import { buildAreaMesh }     from './geometry/areas.js';
+import { buildAreaMesh, buildWaterMesh } from './geometry/areas.js';
 import { createTerrain }     from './geometry/terrain.js';
 import { buildTreeMesh }     from './geometry/trees.js';
 import { buildRailwayMesh }  from './geometry/railways.js';
@@ -23,6 +27,8 @@ import { buildSeaMesh }            from './geometry/sea.js';
 import { buildTrafficLightsMesh }  from './geometry/traffic_lights.js';
 import { Traffic }           from './traffic.js';
 import { Minimap }           from './minimap.js';
+import { DayNightCycle }     from './daynight.js';
+import { Weather }           from './weather.js';
 import {
   DEFAULT_LAT,
   DEFAULT_LNG,
@@ -31,12 +37,14 @@ import {
 } from './constants.js';
 
 // ── Scene setup ───────────────────────────────────────────────────────────────
-const { scene, renderer, sun } = createScene();
+const { scene, renderer, sun, ambient, hemi } = createScene();
 const camera   = createCamera();
 const controls = new Controls();
 const car      = new Car();
 const carMesh  = new CarMesh();
 const traffic  = new Traffic();
+const daynight = new DayNightCycle(scene, sun, ambient, hemi);
+const weather  = new Weather(scene);
 
 scene.add(carMesh.group);
 scene.add(traffic.mesh);
@@ -45,6 +53,25 @@ scene.add(traffic.mesh);
 let terrainMesh = createTerrain();
 let seaMesh     = null;
 scene.add(terrainMesh);
+
+// ── Post-processing (SSAO) ────────────────────────────────────────────────────
+let composer     = null;
+let ssaoPass     = null;
+let useSSAO      = false; // toggled via settings
+
+function _buildComposer() {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera.threeCamera));
+
+  ssaoPass = new SSAOPass(scene, camera.threeCamera, window.innerWidth, window.innerHeight);
+  ssaoPass.kernelRadius  = 8;
+  ssaoPass.minDistance   = 0.002;
+  ssaoPass.maxDistance   = 0.08;
+  ssaoPass.output        = SSAOPass.OUTPUT.Default;
+  composer.addPass(ssaoPass);
+
+  composer.addPass(new OutputPass());
+}
 
 // Mini-map
 const minimapCanvas = document.getElementById('minimap-canvas');
@@ -55,6 +82,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.threeCamera.aspect = window.innerWidth / window.innerHeight;
   camera.threeCamera.updateProjectionMatrix();
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // ── Scroll-wheel zoom (desktop) ───────────────────────────────────────────────
@@ -93,9 +121,11 @@ document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => c
 
 // ── World state ───────────────────────────────────────────────────────────────
 let worldGroup  = null;
+let waterMesh   = null; // animated water — stored separately for time updates
 let elevFn      = null;
 let loadedProj  = createProjection(DEFAULT_LAT, DEFAULT_LNG);
 let isLoading   = false;
+let totalTime   = 0;
 
 // ── loadArea ──────────────────────────────────────────────────────────────────
 async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCarZ = 0 } = {}) {
@@ -114,6 +144,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   const newTerrain    = createTerrain(3000, newElevFn);
   const newSea        = buildSeaMesh(coastlines, newProj, LOAD_RADIUS_METERS);
   const areaMesh      = buildAreaMesh(areas, newProj, newElevFn);
+  const newWaterMesh  = buildWaterMesh(areas, newProj, newElevFn);
   const roadMesh      = buildRoadMesh(roads, newProj, newElevFn);
   const railwayMesh   = buildRailwayMesh(railways, newProj, newElevFn);
   const barrierMesh   = buildBarrierMesh(barriers, newProj, newElevFn);
@@ -126,6 +157,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   const newWorldGroup = new THREE.Group();
   newWorldGroup.add(areaMesh, roadMesh, railwayMesh, barrierMesh,
                     buildingMesh, bridgeMesh, treeMesh, amenityMesh, trafficLightsMesh);
+  if (newWaterMesh) newWorldGroup.add(newWaterMesh);
 
   // ── 3. Atomic swap ────────────────────────────────────────────────────────
   if (worldGroup) { scene.remove(worldGroup); disposeGroup(worldGroup); }
@@ -136,6 +168,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   terrainMesh = newTerrain;
   seaMesh     = newSea;
   worldGroup  = newWorldGroup;
+  waterMesh   = newWaterMesh;
   elevFn      = newElevFn;
   loadedProj  = newProj;
   car.elevFn  = elevFn;
@@ -191,7 +224,6 @@ const ui = initUI(async (lat, lng) => {
     settingsBtn.classList.toggle('active', open);
   });
 
-  // Shared helpers — keep desktop panel and mobile side menu in sync
   function applyMaxSpeed(kmh) {
     car.maxSpeed = kmh / 3.6;
     if (speedValEl) speedValEl.textContent = `${kmh} km/h`;
@@ -202,7 +234,6 @@ const ui = initUI(async (lat, lng) => {
     if (sideVal)    sideVal.textContent = `${kmh} km/h`;
   }
 
-  // checked = "Abilita urti" = collisions ON → noClip = false
   function applyCollisions(checked) {
     car.noClip = !checked;
     if (collisionsCheck) collisionsCheck.checked = checked;
@@ -216,12 +247,87 @@ const ui = initUI(async (lat, lng) => {
   collisionsCheck?.addEventListener('change', () =>
     applyCollisions(collisionsCheck.checked));
 
-  // Mobile side-menu controls
   document.getElementById('side-max-speed')?.addEventListener('input', (e) =>
     applyMaxSpeed(parseInt(e.target.value, 10)));
 
   document.getElementById('side-collisions')?.addEventListener('change', (e) =>
     applyCollisions(e.target.checked));
+}
+
+// ── Day/Night UI ──────────────────────────────────────────────────────────────
+{
+  const timeSlider     = document.getElementById('setting-time');
+  const timeValEl      = document.getElementById('setting-time-val');
+  const timeAuto       = document.getElementById('setting-time-auto');
+  const sideTimeSlider = document.getElementById('side-time');
+  const sideTimeVal    = document.getElementById('side-time-val');
+  const sideTimeAuto   = document.getElementById('side-time-auto');
+
+  function fmtHour(h) {
+    const hh = Math.floor(h) % 24;
+    const mm = Math.floor((h % 1) * 60);
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  function applyTime(h) {
+    daynight.setHour(h);
+    const label = fmtHour(h);
+    if (timeValEl)      timeValEl.textContent = label;
+    if (sideTimeVal)    sideTimeVal.textContent = label;
+    if (timeSlider)     timeSlider.value = h;
+    if (sideTimeSlider) sideTimeSlider.value = h;
+  }
+
+  function disableAuto() {
+    daynight.setRealTime(false);
+    if (timeAuto)     timeAuto.checked = false;
+    if (sideTimeAuto) sideTimeAuto.checked = false;
+  }
+
+  timeSlider?.addEventListener('input', () => {
+    disableAuto();
+    applyTime(parseFloat(timeSlider.value));
+  });
+  sideTimeSlider?.addEventListener('input', () => {
+    disableAuto();
+    applyTime(parseFloat(sideTimeSlider.value));
+  });
+
+  function setAutoMode(on) {
+    daynight.setRealTime(on);
+    if (timeAuto)     timeAuto.checked = on;
+    if (sideTimeAuto) sideTimeAuto.checked = on;
+  }
+
+  timeAuto?.addEventListener('change',     () => setAutoMode(timeAuto.checked));
+  sideTimeAuto?.addEventListener('change', () => setAutoMode(sideTimeAuto.checked));
+
+  // Initialise display
+  applyTime(12);
+}
+
+// ── Weather UI ────────────────────────────────────────────────────────────────
+{
+  const weatherSel     = document.getElementById('setting-weather');
+  const sideWeatherSel = document.getElementById('side-weather');
+
+  function applyWeather(type) {
+    weather.setType(type);
+    if (weatherSel)     weatherSel.value = type;
+    if (sideWeatherSel) sideWeatherSel.value = type;
+  }
+
+  weatherSel?.addEventListener('change',     () => applyWeather(weatherSel.value));
+  sideWeatherSel?.addEventListener('change', () => applyWeather(sideWeatherSel.value));
+}
+
+// ── SSAO toggle ───────────────────────────────────────────────────────────────
+{
+  const ssaoCheck = document.getElementById('setting-ssao');
+  ssaoCheck?.addEventListener('change', () => {
+    useSSAO = ssaoCheck.checked;
+    if (useSSAO && !composer) _buildComposer();
+  });
 }
 
 // ── Airplane mode toggle ──────────────────────────────────────────────────────
@@ -233,7 +339,6 @@ function toggleFly() {
   flyBtn?.classList.toggle('active', car.flying);
   document.getElementById('side-fly-btn')?.classList.toggle('active', car.flying);
   document.getElementById('hud-fly')?.style.setProperty('display', car.flying ? 'block' : 'none');
-  // Show/hide vertical fly buttons on touch devices
   document.getElementById('fly-touch-cluster')?.classList.toggle('visible', car.flying);
 }
 
@@ -265,12 +370,24 @@ function animate() {
 
   const rawDt = clock.getDelta();
   const dt    = Math.min(rawDt, 0.05);
+  totalTime  += dt;
 
   controls.update();
   car.update(dt, controls.state);
   carMesh.sync(car.state, elevFn);
   camera.update(car.state, dt, elevFn);
   traffic.update(dt);
+
+  // Day/night cycle
+  daynight.update();
+
+  // Animated water
+  if (waterMesh?.material?.uniforms?.time) {
+    waterMesh.material.uniforms.time.value = totalTime;
+  }
+
+  // Weather particles
+  weather.update(dt, car.state.x, car.state.y ?? 0, car.state.z);
 
   if (minimap) minimap.draw(car.state, loadedProj);
 
@@ -281,7 +398,11 @@ function animate() {
   ui.updateHUD(car.state);
   _checkWorldBounds();
 
-  renderer.render(scene, camera.threeCamera);
+  if (useSSAO && composer) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera.threeCamera);
+  }
 }
 animate();
 
@@ -351,7 +472,6 @@ function findStartPosition(roads, proj) {
   return { x: 0, z: 0, angle: 0 };
 }
 
-/** Build flat list of {ax,az,bx,bz} wall segments for collision detection. */
 function buildCollidables(buildings, barriers, proj) {
   const segs = [];
 
