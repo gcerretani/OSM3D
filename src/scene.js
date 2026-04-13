@@ -13,6 +13,7 @@ export function createScene() {
   renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
   renderer.toneMapping       = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.85;
+  renderer.outputColorSpace  = THREE.SRGBColorSpace;
   document.body.appendChild(renderer.domElement);
 
   // ── Scene ─────────────────────────────────────────────────────────────────
@@ -49,5 +50,5 @@ export function createScene() {
   const hemi = new THREE.HemisphereLight(0x87ceeb, 0x4a7c59, 0.35);
   scene.add(hemi);
 
-  return { scene, renderer, sun };
+  return { scene, renderer, sun, ambient, hemi };
 }

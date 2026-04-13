@@ -32,14 +32,35 @@ export const ROAD_WIDTHS = {
   default:         8,
 };
 
-// Road colors by category
+// Road colors by type
 export const ROAD_COLORS = {
-  motorway:    0x556677,
-  trunk:       0x556677,
-  primary:     0x4a5a6a,
-  secondary:   0x444455,
-  default:     0x3a3a4a,
+  motorway:         0x556677,
+  motorway_link:    0x4a5a6a,
+  trunk:            0x556677,
+  trunk_link:       0x4a5a6a,
+  primary:          0x4a5a6a,
+  primary_link:     0x454560,
+  secondary:        0x444455,
+  secondary_link:   0x404050,
+  tertiary:         0x3d3d4d,
+  tertiary_link:    0x3a3a48,
+  unclassified:     0x3a3a48,
+  residential:      0x393944,
+  living_street:    0x454040,
+  service:          0x383838,
+  pedestrian:       0x8a7a68,
+  path:             0x9a8868,
+  cycleway:         0x625070,
+  default:          0x3a3a4a,
 };
+
+// Window geometry constants
+export const WIN_FLOOR_HEIGHT = 3.5;   // metres per storey (synced with METERS_PER_LEVEL)
+export const WIN_WIDTH        = 1.0;   // metres, window opening width
+export const WIN_HEIGHT       = 1.3;   // metres, window opening height
+export const WIN_SPACING      = 2.4;   // metres between window centre columns
+export const WIN_DAY_COLOR    = 0x1a2030;  // dark glass during daytime
+export const WIN_NIGHT_COLOR  = 0xffcc66;  // warm amber glow at night
 
 // Building defaults
 export const DEFAULT_BUILDING_HEIGHT = 10;   // meters

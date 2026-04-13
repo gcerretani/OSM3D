@@ -439,6 +439,29 @@
         <label for="setting-collisions">Abilita urti <span class="beta-badge">beta</span></label>
         <input type="checkbox" id="setting-collisions">
       </div>
+      <div class="settings-row">
+        <label for="setting-time">Ora del giorno</label>
+        <input type="range" id="setting-time" min="0" max="24" step="0.25" value="12">
+        <span class="val" id="setting-time-val">12:00</span>
+      </div>
+      <div class="settings-row">
+        <label for="setting-time-auto">Ora reale</label>
+        <input type="checkbox" id="setting-time-auto">
+        <span class="hint">usa l'orologio</span>
+      </div>
+      <div class="settings-row">
+        <label for="setting-weather">Meteo</label>
+        <select id="setting-weather" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;">
+          <option value="none">Sereno</option>
+          <option value="rain">Pioggia</option>
+          <option value="snow">Neve</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <label for="setting-ssao">Ombre AO</label>
+        <input type="checkbox" id="setting-ssao">
+        <span class="hint">SSAO (costa GPU)</span>
+      </div>
     </div>
 
     <!-- Area name badge -->
@@ -534,6 +557,31 @@
         <div class="side-menu-row">
           <label for="side-collisions">Abilita urti <span class="beta-badge">beta</span></label>
           <input type="checkbox" id="side-collisions">
+        </div>
+
+        <div class="side-menu-divider"></div>
+        <div class="side-menu-section-title">Ambiente</div>
+
+        <!-- Time of day -->
+        <div class="side-menu-row">
+          <label for="side-time">Ora</label>
+          <input type="range" id="side-time" min="0" max="24" step="0.25" value="12">
+          <span class="val" id="side-time-val">12:00</span>
+        </div>
+        <div class="side-menu-row">
+          <label for="side-time-auto">Ora reale</label>
+          <input type="checkbox" id="side-time-auto">
+          <span class="hint">usa orologio</span>
+        </div>
+
+        <!-- Weather -->
+        <div class="side-menu-row">
+          <label for="side-weather">Meteo</label>
+          <select id="side-weather" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;">
+            <option value="none">Sereno</option>
+            <option value="rain">Pioggia</option>
+            <option value="snow">Neve</option>
+          </select>
         </div>
 
       </div>
