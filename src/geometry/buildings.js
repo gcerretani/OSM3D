@@ -264,6 +264,7 @@ function _roofFlat(outer, holes, groundY, height, rCol, proj) {
 
   const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
+  geo.deleteAttribute('uv'); // ShapeGeometry adds uv; remove to match manual roof geos
   geo.translate(0, groundY + height, 0);
   _colorGeo(geo, rCol);
   return geo;
@@ -338,6 +339,7 @@ function _tentRoof(outer, groundY, height, roofH, rCol, hipped) {
   const shape = new THREE.Shape(outer.map(p => new THREE.Vector2(p.x, -p.z)));
   const geo   = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
+  geo.deleteAttribute('uv'); // remove ShapeGeometry's auto-uv to keep attributes uniform
   // After rotateX: positions are (scene.x, 0, scene.z)
 
   const pos = geo.attributes.position;
@@ -398,6 +400,7 @@ function _roofSkillion(outer, groundY, height, roofH, rCol) {
   const shape = new THREE.Shape(outer.map(p => new THREE.Vector2(p.x, -p.z)));
   const geo   = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
+  geo.deleteAttribute('uv'); // remove ShapeGeometry's auto-uv to keep attributes uniform
 
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
