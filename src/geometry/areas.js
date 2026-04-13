@@ -11,6 +11,7 @@ const AREA_COLORS = {
   wood:             0x2e6b24,
   scrub:            0x4a7a34,
   heath:            0x8a7a44,
+  tundra:           0x7a8a68,
   grass:            0x5fad40,
   meadow:           0x68b84a,
   village_green:    0x68b84a,

@@ -175,11 +175,15 @@ function _buildLandHole(chain, R) {
     // Island: OSM chain winds CCW around land → reverse = CW hole
     pts = chain.map(S).reverse();
   } else {
-    // Open/mainland coast: snap endpoints to bbox, close via CW bbox boundary
+    // Open/mainland coast: snap endpoints to bbox, close on the LAND side.
+    // OSM: land is to the LEFT of travel direction (chain goes first→last).
+    // CW hole must enclose the land: go via land-side bbox corners (entry→exit CW),
+    // then trace the coast backwards (exit→entry) to close the land polygon.
     const entry = _snapToBbox(first, R);
     const exit  = _snapToBbox(last,  R);
-    pts = [S(entry), ...chain.slice(1, -1).map(S), S(exit)];
-    _cwBboxClosure(exit, entry, R).forEach(p => pts.push(S(p)));
+    const landCorners = _cwBboxClosure(entry, exit, R);
+    pts = [S(entry), ...landCorners.map(p => S(p)), S(exit),
+           ...chain.slice(1, -1).reverse().map(S)];
   }
 
   if (pts.length < 3) return null;

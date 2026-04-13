@@ -18,8 +18,9 @@ import { buildTreeMesh }     from './geometry/trees.js';
 import { buildRailwayMesh }  from './geometry/railways.js';
 import { buildBarrierMesh }  from './geometry/barriers.js';
 import { buildBridgeMesh }   from './geometry/bridges.js';
-import { buildAmenityMesh }  from './geometry/amenities.js';
-import { buildSeaMesh }      from './geometry/sea.js';
+import { buildAmenityMesh }        from './geometry/amenities.js';
+import { buildSeaMesh }            from './geometry/sea.js';
+import { buildTrafficLightsMesh }  from './geometry/traffic_lights.js';
 import { Traffic }           from './traffic.js';
 import { Minimap }           from './minimap.js';
 import {
@@ -106,7 +107,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   ]);
 
   const newProj = createProjection(lat, lng);
-  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains, coastlines }
+  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains, coastlines, trafficSignals }
     = parseOSMData(rawData);
 
   // ── 2. Build geometry ─────────────────────────────────────────────────────
@@ -119,11 +120,12 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   const buildingMesh  = buildBuildingMesh(buildings, newProj, newElevFn);
   const bridgeMesh    = buildBridgeMesh(roads, newProj, newElevFn);
   const treeMesh      = buildTreeMesh(trees, treeRows, newProj, newElevFn);
-  const amenityMesh   = buildAmenityMesh(fountains, buildings, newProj, newElevFn);
+  const amenityMesh       = buildAmenityMesh(fountains, buildings, newProj, newElevFn);
+  const trafficLightsMesh = buildTrafficLightsMesh(trafficSignals, newProj, newElevFn);
 
   const newWorldGroup = new THREE.Group();
   newWorldGroup.add(areaMesh, roadMesh, railwayMesh, barrierMesh,
-                    buildingMesh, bridgeMesh, treeMesh, amenityMesh);
+                    buildingMesh, bridgeMesh, treeMesh, amenityMesh, trafficLightsMesh);
 
   // ── 3. Atomic swap ────────────────────────────────────────────────────────
   if (worldGroup) { scene.remove(worldGroup); disposeGroup(worldGroup); }

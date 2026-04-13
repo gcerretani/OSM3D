@@ -30,16 +30,17 @@ function buildQuery(south, west, north, east) {
   way["barrier"~"^(wall|fence|hedge|retaining_wall|guard_rail)$"](${b});
   node["natural"="tree"](${b});
   node["amenity"="fountain"](${b});
+  node["highway"="traffic_signals"](${b});
 );
 out body;
 >;
 out skel qt;`;
 }
 
-/** Cache key rounded to ~111m precision. */
+/** Cache key rounded to ~111m precision. Version prefix forces refresh when query changes. */
 function cacheKey(south, west, north, east) {
   const r = (n) => Math.round(n * 1000) / 1000;
-  return `osm3d:${r(south)},${r(west)},${r(north)},${r(east)}`;
+  return `osm3d_v2:${r(south)},${r(west)},${r(north)},${r(east)}`;
 }
 
 /** Cache validity: 24 hours. */
