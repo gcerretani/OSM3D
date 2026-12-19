@@ -59,14 +59,14 @@ export function buildTrafficLightsMesh(trafficSignals, proj, elevFn = null) {
     const merged = mergeGeometries(metalGeos);
     metalGeos.forEach(g => g.dispose());
     group.add(new THREE.Mesh(merged,
-      new THREE.MeshLambertMaterial({ color: 0x3a3e45 })));
+      new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x3a3e45 })));
   }
 
   if (redGeos.length) {
     const merged = mergeGeometries(redGeos);
     redGeos.forEach(g => g.dispose());
     group.add(new THREE.Mesh(merged,
-      new THREE.MeshLambertMaterial({
+      new THREE.MeshStandardMaterial({ roughness: 0.9,
         color:             0xff2200,
         emissive:          new THREE.Color(0xff1100),
         emissiveIntensity: 0.35,
@@ -77,14 +77,14 @@ export function buildTrafficLightsMesh(trafficSignals, proj, elevFn = null) {
     const merged = mergeGeometries(yellowGeos);
     yellowGeos.forEach(g => g.dispose());
     group.add(new THREE.Mesh(merged,
-      new THREE.MeshLambertMaterial({ color: 0x443300 })));
+      new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x443300 })));
   }
 
   if (greenGeos.length) {
     const merged = mergeGeometries(greenGeos);
     greenGeos.forEach(g => g.dispose());
     group.add(new THREE.Mesh(merged,
-      new THREE.MeshLambertMaterial({ color: 0x003314 })));
+      new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x003314 })));
   }
 
   return group;

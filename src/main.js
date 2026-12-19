@@ -1,507 +1,456 @@
 import * as THREE from 'three';
-import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass }        from 'three/addons/postprocessing/SSAOPass.js';
-import { OutputPass }      from 'three/addons/postprocessing/OutputPass.js';
 
-import { createScene }       from './scene.js';
+import { createScene, followShadow } from './scene.js';
 import { createCamera }      from './camera.js';
 import { initUI }            from './ui.js';
 import { Controls }          from './car/controls.js';
 import { Car }               from './car/car.js';
 import { CarMesh }           from './car/carMesh.js';
-import { fetchOSMData }      from './osm/fetcher.js';
+import { CollisionGrid }     from './physics/collisionGrid.js';
+import { fetchOSMData, prefetchOSMData } from './osm/fetcher.js';
 import { parseOSMData }      from './osm/parser.js';
 import { createProjection }  from './osm/projection.js';
 import { fetchElevation }    from './osm/elevation.js';
-import { buildRoadMesh }     from './geometry/roads.js';
-import { buildBuildingMesh } from './geometry/buildings.js';
+import { buildRoadMesh, roadUniforms } from './geometry/roads.js';
+import { buildBuildingMesh, buildingUniforms } from './geometry/buildings.js';
 import { buildAreaMesh, buildWaterMesh } from './geometry/areas.js';
-import { createTerrain }     from './geometry/terrain.js';
+import { createTerrain, loadImagery, setTerrainImagery } from './geometry/terrain.js';
 import { buildTreeMesh }     from './geometry/trees.js';
 import { buildRailwayMesh }  from './geometry/railways.js';
 import { buildBarrierMesh }  from './geometry/barriers.js';
 import { buildBridgeMesh }   from './geometry/bridges.js';
-import { buildAmenityMesh }        from './geometry/amenities.js';
-import { buildSeaMesh }            from './geometry/sea.js';
-import { buildTrafficLightsMesh }  from './geometry/traffic_lights.js';
+import { buildAmenityMesh }  from './geometry/amenities.js';
+import { buildSeaMesh }      from './geometry/sea.js';
+import { buildTrafficLightsMesh } from './geometry/traffic_lights.js';
 import { Traffic }           from './traffic.js';
 import { Minimap }           from './minimap.js';
 import { DayNightCycle }     from './daynight.js';
 import { Weather }           from './weather.js';
+import { PostFX, defaultQuality } from './postfx.js';
+import { CarAudio }          from './audio.js';
+import { Mission }           from './mission.js';
 import {
-  DEFAULT_LAT,
-  DEFAULT_LNG,
-  LOAD_RADIUS_METERS,
-  WORLD_RELOAD_TRIGGER,
+  DEFAULT_LAT, DEFAULT_LNG, LOAD_RADIUS_METERS, WORLD_RELOAD_TRIGGER, WEATHER_GRIP,
 } from './constants.js';
 
-// ── Scene setup ───────────────────────────────────────────────────────────────
+// ── Core objects ──────────────────────────────────────────────────────────────
 const { scene, renderer, sun, ambient, hemi } = createScene();
 const camera   = createCamera();
 const controls = new Controls();
 const car      = new Car();
 const carMesh  = new CarMesh();
 const traffic  = new Traffic();
-const daynight = new DayNightCycle(scene, sun, ambient, hemi);
+const daynight = new DayNightCycle(scene, sun, ambient, hemi, renderer);
 const weather  = new Weather(scene);
+const postfx   = new PostFX(renderer, scene, camera.threeCamera, sun);
+const audio    = new CarAudio();
+const $        = (id) => document.getElementById(id);
+const mission  = new Mission(scene, {
+  timer: $('race-timer'), cp: $('race-cp'), best: $('race-best'),
+  drift: $('drift-score'), banner: $('banner'),
+});
 
-scene.add(carMesh.group);
-scene.add(traffic.mesh);
+scene.add(carMesh.group, traffic.mesh);
 
-// Terrain + sea are rebuilt on every loadArea(); start with a flat placeholder
+const settings = loadSettings();
+postfx.setQuality(settings.quality);
+
 let terrainMesh = createTerrain();
-let seaMesh     = null;
+let seaMesh = null;
 scene.add(terrainMesh);
 
-// ── Post-processing (SSAO) ────────────────────────────────────────────────────
-let composer     = null;
-let ssaoPass     = null;
-let useSSAO      = false; // toggled via settings
+const minimap = $('minimap-canvas') ? new Minimap($('minimap-canvas')) : null;
 
-function _buildComposer() {
-  composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera.threeCamera));
-
-  ssaoPass = new SSAOPass(scene, camera.threeCamera, window.innerWidth, window.innerHeight);
-  ssaoPass.kernelRadius  = 8;
-  ssaoPass.minDistance   = 0.002;
-  ssaoPass.maxDistance   = 0.08;
-  ssaoPass.output        = SSAOPass.OUTPUT.Default;
-  composer.addPass(ssaoPass);
-
-  composer.addPass(new OutputPass());
-}
-
-// Mini-map
-const minimapCanvas = document.getElementById('minimap-canvas');
-const minimap = minimapCanvas ? new Minimap(minimapCanvas) : null;
-
-// ── Window resize ─────────────────────────────────────────────────────────────
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.threeCamera.aspect = window.innerWidth / window.innerHeight;
   camera.threeCamera.updateProjectionMatrix();
-  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+  postfx.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ── Scroll-wheel zoom (desktop) ───────────────────────────────────────────────
-renderer.domElement.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  camera.adjustZoom(e.deltaY * 0.0012);
-}, { passive: false });
-
-// ── Pinch zoom (mobile) ───────────────────────────────────────────────────────
-let pinchStartDist = 0;
-let pinchStartZoom = 1;
-
-renderer.domElement.addEventListener('touchstart', (e) => {
-  if (e.touches.length === 2) {
-    pinchStartDist = Math.hypot(
-      e.touches[0].clientX - e.touches[1].clientX,
-      e.touches[0].clientY - e.touches[1].clientY,
-    );
-    pinchStartZoom = camera.zoomFactor;
-  }
-}, { passive: true });
-
-renderer.domElement.addEventListener('touchmove', (e) => {
-  if (e.touches.length !== 2) return;
-  e.preventDefault();
-  const dist = Math.hypot(
-    e.touches[0].clientX - e.touches[1].clientX,
-    e.touches[0].clientY - e.touches[1].clientY,
-  );
-  camera.setZoom(pinchStartZoom * (pinchStartDist / dist));
-}, { passive: false });
-
-// ── Zoom buttons (+/−) ────────────────────────────────────────────────────────
-document.getElementById('btn-zoom-in') ?.addEventListener('pointerdown', () => camera.adjustZoom(-0.25));
-document.getElementById('btn-zoom-out')?.addEventListener('pointerdown', () => camera.adjustZoom( 0.33));
+// ── Zoom: wheel, pinch, buttons ───────────────────────────────────────────────
+renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); camera.adjustZoom(e.deltaY * 0.0012); }, { passive: false });
+let pinch0 = 0, zoom0 = 1;
+const pinchDist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+renderer.domElement.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { pinch0 = pinchDist(e); zoom0 = camera.zoomFactor; } }, { passive: true });
+renderer.domElement.addEventListener('touchmove', (e) => { if (e.touches.length === 2) { e.preventDefault(); camera.setZoom(zoom0 * (pinch0 / pinchDist(e))); } }, { passive: false });
+$('btn-zoom-in') ?.addEventListener('pointerdown', () => camera.adjustZoom(-0.25));
+$('btn-zoom-out')?.addEventListener('pointerdown', () => camera.adjustZoom(0.33));
 
 // ── World state ───────────────────────────────────────────────────────────────
-let worldGroup  = null;
-let waterMesh   = null; // animated water — stored separately for time updates
-let elevFn      = null;
-let loadedProj  = createProjection(DEFAULT_LAT, DEFAULT_LNG);
-let isLoading   = false;
-let totalTime   = 0;
+let worldGroup = null, waterMesh = null, areaMesh = null, elevFn = null;
+let loadedProj = createProjection(DEFAULT_LAT, DEFAULT_LNG);
+let loadedRoads = [];
+let roadSegs = [];
+let imagery = null;
+let isLoading = false;
+let loadToken = 0;
+let totalTime = 0;
 
-// ── loadArea ──────────────────────────────────────────────────────────────────
 async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCarZ = 0 } = {}) {
-
-  // ── 1. Fetch data — OLD world stays visible during this await ─────────────
+  const token = ++loadToken;
   const [rawData, newElevFn] = await Promise.all([
     fetchOSMData(lat, lng, LOAD_RADIUS_METERS),
     fetchElevation(lat, lng, LOAD_RADIUS_METERS),
   ]);
+  if (token !== loadToken) return; // a newer request superseded this one
 
-  const newProj = createProjection(lat, lng);
-  const { roads, buildings, areas, trees, treeRows, railways, barriers, fountains, coastlines, trafficSignals }
-    = parseOSMData(rawData);
+  const proj = createProjection(lat, lng);
+  const d = parseOSMData(rawData);
 
-  // ── 2. Build geometry ─────────────────────────────────────────────────────
-  const newTerrain    = createTerrain(3000, newElevFn);
-  const newSea        = buildSeaMesh(coastlines, newProj, LOAD_RADIUS_METERS);
-  const areaMesh      = buildAreaMesh(areas, newProj, newElevFn);
-  const newWaterMesh  = buildWaterMesh(areas, newProj, newElevFn);
-  const roadMesh      = buildRoadMesh(roads, newProj, newElevFn);
-  const railwayMesh   = buildRailwayMesh(railways, newProj, newElevFn);
-  const barrierMesh   = buildBarrierMesh(barriers, newProj, newElevFn);
-  const buildingMesh  = buildBuildingMesh(buildings, newProj, newElevFn);
-  const bridgeMesh    = buildBridgeMesh(roads, newProj, newElevFn);
-  const treeMesh      = buildTreeMesh(trees, treeRows, newProj, newElevFn);
-  const amenityMesh       = buildAmenityMesh(fountains, buildings, newProj, newElevFn);
-  const trafficLightsMesh = buildTrafficLightsMesh(trafficSignals, newProj, newElevFn);
+  const newTerrain   = createTerrain(LOAD_RADIUS_METERS + 400, newElevFn);
+  const newSea       = buildSeaMesh(d.coastlines, proj, LOAD_RADIUS_METERS);
+  const newAreas     = buildAreaMesh(d.areas, proj, newElevFn);
+  const newWater     = buildWaterMesh(d.areas, proj, newElevFn);
+  const group = new THREE.Group();
+  group.add(newAreas,
+    buildRoadMesh(d.roads, proj, newElevFn),
+    buildRailwayMesh(d.railways, proj, newElevFn),
+    buildBarrierMesh(d.barriers, proj, newElevFn),
+    buildBuildingMesh(d.buildings, proj, newElevFn),
+    buildBridgeMesh(d.roads, proj, newElevFn),
+    buildTreeMesh(d.trees, d.treeRows, proj, newElevFn),
+    buildAmenityMesh(d.fountains, d.buildings, proj, newElevFn),
+    buildTrafficLightsMesh(d.trafficSignals, proj, newElevFn));
+  if (newWater) group.add(newWater);
 
-  const newWorldGroup = new THREE.Group();
-  newWorldGroup.add(areaMesh, roadMesh, railwayMesh, barrierMesh,
-                    buildingMesh, bridgeMesh, treeMesh, amenityMesh, trafficLightsMesh);
-  if (newWaterMesh) newWorldGroup.add(newWaterMesh);
-
-  // ── 3. Atomic swap ────────────────────────────────────────────────────────
+  // Atomic swap
   if (worldGroup) { scene.remove(worldGroup); disposeGroup(worldGroup); }
-  scene.remove(terrainMesh);
-  disposeGroup(terrainMesh);
+  scene.remove(terrainMesh); disposeGroup(terrainMesh);
   if (seaMesh) { scene.remove(seaMesh); disposeGroup(seaMesh); }
+  if (imagery) { imagery.texture.dispose(); imagery = null; }
 
-  terrainMesh = newTerrain;
-  seaMesh     = newSea;
-  worldGroup  = newWorldGroup;
-  waterMesh   = newWaterMesh;
-  elevFn      = newElevFn;
-  loadedProj  = newProj;
-  car.elevFn  = elevFn;
-
-  scene.add(terrainMesh);
+  terrainMesh = newTerrain; seaMesh = newSea; worldGroup = group;
+  waterMesh = newWater; areaMesh = newAreas; elevFn = newElevFn; loadedProj = proj;
+  loadedRoads = d.roads;
+  scene.add(terrainMesh, worldGroup);
   if (seaMesh) scene.add(seaMesh);
-  scene.add(worldGroup);
-
-  // ── 4. Collision segments (buildings + barriers) ──────────────────────────
-  car.collidables = buildCollidables(buildings, barriers, newProj);
-
-  // ── 5. Traffic ────────────────────────────────────────────────────────────
-  traffic.load(roads, newProj, newElevFn);
-
-  // ── 6. Mini-map ───────────────────────────────────────────────────────────
-  if (minimap) minimap.setCenter(lat, lng, LOAD_RADIUS_METERS);
-
-  // ── 7. Car placement ──────────────────────────────────────────────────────
-  if (preserveCar) {
-    car.x -= savedCarX;
-    car.z -= savedCarZ;
-    camera.shiftOrigin(savedCarX, savedCarZ);
-  } else {
-    const start = findStartPosition(roads, newProj);
-    car.reset(start.x, start.z, start.angle);
-  }
 
   car.elevFn = elevFn;
+  car.grid = new CollisionGrid(buildCollidables(d.buildings, d.barriers, proj));
+  roadSegs = buildRoadSegments(d.roads, proj);
+  daynight.setLocation(lat, lng);
+  if (minimap) minimap.setCenter(lat, lng, LOAD_RADIUS_METERS);
+
+  if (preserveCar) {
+    car.x -= savedCarX; car.z -= savedCarZ;
+    camera.shiftOrigin(savedCarX, savedCarZ);
+  } else {
+    const start = findStartPosition(d.roads, proj);
+    car.reset(start.x, start.z, start.angle);
+    mission.stop();
+  }
+  traffic.load(d.roads, proj, elevFn, car.x, car.z);
   carMesh.sync(car.state, elevFn);
   camera.update(car.state, 0, elevFn);
+
+  // Aerial imagery streams in afterwards; the world is already drivable.
+  if (settings.satellite) requestImagery(token);
 }
 
-// ── UI ────────────────────────────────────────────────────────────────────────
+async function requestImagery(token = loadToken) {
+  const terrain = terrainMesh;
+  try {
+    const img = await loadImagery(terrain, loadedProj, renderer);
+    if (token !== loadToken || terrain !== terrainMesh) { img.texture.dispose(); return; }
+    imagery = img;
+    applySatellite();
+  } catch (err) {
+    console.warn('[imagery]', err.message);
+  }
+}
+
+function applySatellite() {
+  const on = settings.satellite && !!imagery;
+  setTerrainImagery(terrainMesh, imagery, on);
+  if (areaMesh) areaMesh.visible = !on; // OSM landuse polygons would hide the photo
+}
+
+// ── UI wiring ─────────────────────────────────────────────────────────────────
 const ui = initUI(async (lat, lng) => {
   isLoading = true;
-  try {
-    await loadArea(lat, lng);
-  } finally {
-    isLoading = false;
-  }
+  try { await loadArea(lat, lng); localStorage.setItem('osm3d_last', JSON.stringify({ lat, lng })); }
+  finally { isLoading = false; }
+}, () => loadedProj ? loadedProj.unproject(car.x, car.z) : null);
+
+/** Bind every element in `ids` (desktop + side menu copies) to one setting. */
+function bindSetting(ids, key, apply, { event = 'input', read = (el) => el.value, write = (el, v) => { el.value = v; } } = {}) {
+  const els = ids.map($).filter(Boolean);
+  const set = (v, save = true) => {
+    settings[key] = v;
+    els.forEach(el => write(el, v));
+    apply(v);
+    if (save) saveSettings();
+  };
+  els.forEach(el => el.addEventListener(event, () => set(read(el))));
+  set(settings[key], false);
+  return set;
+}
+const checkbox = { event: 'change', read: (el) => el.checked, write: (el, v) => { el.checked = v; } };
+
+$('settings-btn')?.addEventListener('click', () => {
+  const open = $('settings-panel').classList.toggle('visible');
+  $('settings-btn').classList.toggle('active', open);
 });
 
-// ── Settings panel ────────────────────────────────────────────────────────────
-{
-  const settingsBtn   = document.getElementById('settings-btn');
-  const settingsPanel = document.getElementById('settings-panel');
-  const speedSlider   = document.getElementById('setting-max-speed');
-  const speedValEl    = document.getElementById('setting-max-speed-val');
-  const collisionsCheck = document.getElementById('setting-collisions');
+bindSetting(['setting-max-speed', 'side-max-speed'], 'maxSpeed', (v) => {
+  car.maxSpeed = +v / 3.6;
+  ['setting-max-speed-val', 'side-max-speed-val'].forEach(id => { if ($(id)) $(id).textContent = `${v} km/h`; });
+});
+bindSetting(['setting-collisions', 'side-collisions'], 'collisions', (v) => { car.noClip = !v; }, checkbox);
+bindSetting(['setting-esc', 'side-esc'], 'esc', (v) => { car.esc = v; }, checkbox);
+bindSetting(['setting-satellite', 'side-satellite'], 'satellite', (v) => {
+  if (v && !imagery && worldGroup) requestImagery();
+  applySatellite();
+}, checkbox);
+bindSetting(['setting-quality', 'side-quality'], 'quality', (v) => { if (postfx.preset !== v) postfx.setQuality(v); }, { event: 'change' });
 
-  settingsBtn?.addEventListener('click', () => {
-    const open = settingsPanel.classList.toggle('visible');
-    settingsBtn.classList.toggle('active', open);
-  });
+const fmtHour = (h) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+const setTimeAuto = bindSetting(['setting-time-auto', 'side-time-auto'], 'realTime', (v) => daynight.setRealTime(v), checkbox);
+bindSetting(['setting-time', 'side-time'], 'hour', (v) => {
+  if (settings.realTime) return;
+  daynight.setHour(parseFloat(v));
+  ['setting-time-val', 'side-time-val'].forEach(id => { if ($(id)) $(id).textContent = fmtHour(+v); });
+});
+['setting-time', 'side-time'].forEach(id => $(id)?.addEventListener('input', () => {
+  if (settings.realTime) { setTimeAuto(false); daynight.setHour(parseFloat($(id).value)); }
+}));
 
-  function applyMaxSpeed(kmh) {
-    car.maxSpeed = kmh / 3.6;
-    if (speedValEl) speedValEl.textContent = `${kmh} km/h`;
-    if (speedSlider) speedSlider.value = kmh;
-    const sideSlider = document.getElementById('side-max-speed');
-    const sideVal    = document.getElementById('side-max-speed-val');
-    if (sideSlider) sideSlider.value = kmh;
-    if (sideVal)    sideVal.textContent = `${kmh} km/h`;
-  }
+bindSetting(['setting-weather', 'side-weather'], 'weather', (v) => {
+  weather.setType(v);
+  car.gripScale = WEATHER_GRIP[v] ?? 1;
+  daynight.setOvercast(v === 'none' ? 0 : v === 'rain' ? 0.85 : 0.65);
+  audio.rain = v === 'rain' ? 1 : 0;
+}, { event: 'change' });
 
-  function applyCollisions(checked) {
-    car.noClip = !checked;
-    if (collisionsCheck) collisionsCheck.checked = checked;
-    const sideCheck = document.getElementById('side-collisions');
-    if (sideCheck) sideCheck.checked = checked;
-  }
-
-  speedSlider?.addEventListener('input', () =>
-    applyMaxSpeed(parseInt(speedSlider.value, 10)));
-
-  collisionsCheck?.addEventListener('change', () =>
-    applyCollisions(collisionsCheck.checked));
-
-  document.getElementById('side-max-speed')?.addEventListener('input', (e) =>
-    applyMaxSpeed(parseInt(e.target.value, 10)));
-
-  document.getElementById('side-collisions')?.addEventListener('change', (e) =>
-    applyCollisions(e.target.checked));
-}
-
-// ── Day/Night UI ──────────────────────────────────────────────────────────────
-{
-  const timeSlider     = document.getElementById('setting-time');
-  const timeValEl      = document.getElementById('setting-time-val');
-  const timeAuto       = document.getElementById('setting-time-auto');
-  const sideTimeSlider = document.getElementById('side-time');
-  const sideTimeVal    = document.getElementById('side-time-val');
-  const sideTimeAuto   = document.getElementById('side-time-auto');
-
-  function fmtHour(h) {
-    const hh = Math.floor(h) % 24;
-    const mm = Math.floor((h % 1) * 60);
-    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  }
-
-  function applyTime(h) {
-    daynight.setHour(h);
-    const label = fmtHour(h);
-    if (timeValEl)      timeValEl.textContent = label;
-    if (sideTimeVal)    sideTimeVal.textContent = label;
-    if (timeSlider)     timeSlider.value = h;
-    if (sideTimeSlider) sideTimeSlider.value = h;
-  }
-
-  function disableAuto() {
-    daynight.setRealTime(false);
-    if (timeAuto)     timeAuto.checked = false;
-    if (sideTimeAuto) sideTimeAuto.checked = false;
-  }
-
-  timeSlider?.addEventListener('input', () => {
-    disableAuto();
-    applyTime(parseFloat(timeSlider.value));
-  });
-  sideTimeSlider?.addEventListener('input', () => {
-    disableAuto();
-    applyTime(parseFloat(sideTimeSlider.value));
-  });
-
-  function setAutoMode(on) {
-    daynight.setRealTime(on);
-    if (timeAuto)     timeAuto.checked = on;
-    if (sideTimeAuto) sideTimeAuto.checked = on;
-  }
-
-  timeAuto?.addEventListener('change',     () => setAutoMode(timeAuto.checked));
-  sideTimeAuto?.addEventListener('change', () => setAutoMode(sideTimeAuto.checked));
-
-  // Initialise display
-  applyTime(12);
-}
-
-// ── Weather UI ────────────────────────────────────────────────────────────────
-{
-  const weatherSel     = document.getElementById('setting-weather');
-  const sideWeatherSel = document.getElementById('side-weather');
-
-  function applyWeather(type) {
-    weather.setType(type);
-    if (weatherSel)     weatherSel.value = type;
-    if (sideWeatherSel) sideWeatherSel.value = type;
-  }
-
-  weatherSel?.addEventListener('change',     () => applyWeather(weatherSel.value));
-  sideWeatherSel?.addEventListener('change', () => applyWeather(sideWeatherSel.value));
-}
-
-// ── SSAO toggle ───────────────────────────────────────────────────────────────
-{
-  const ssaoCheck = document.getElementById('setting-ssao');
-  ssaoCheck?.addEventListener('change', () => {
-    useSSAO = ssaoCheck.checked;
-    if (useSSAO && !composer) _buildComposer();
-  });
-}
-
-// ── Airplane mode toggle ──────────────────────────────────────────────────────
-const flyBtn = document.getElementById('btn-fly');
-
+// ── Actions ───────────────────────────────────────────────────────────────────
 function toggleFly() {
   car.flying = !car.flying;
   if (!car.flying) { car.y = 0; car.altSpeed = 0; }
-  flyBtn?.classList.toggle('active', car.flying);
-  document.getElementById('side-fly-btn')?.classList.toggle('active', car.flying);
-  document.getElementById('hud-fly')?.style.setProperty('display', car.flying ? 'block' : 'none');
-  document.getElementById('fly-touch-cluster')?.classList.toggle('visible', car.flying);
+  controls.flying = car.flying;
+  $('btn-fly')?.classList.toggle('active', car.flying);
+  $('side-fly-btn')?.classList.toggle('active', car.flying);
+  $('fly-touch-cluster')?.classList.toggle('visible', car.flying);
 }
+function cycleCamera() { ui.showInfo(`Camera: ${camera.cycleMode()}`, 1200); }
+function resetToRoad() {
+  const p = nearestRoadPoint(car.x, car.z);
+  if (p) { car.reset(p.x, p.z, p.angle); ui.showInfo('Auto riposizionata sulla strada', 1500); }
+}
+function toggleRace() {
+  if (mission.active) { mission.stop(); ui.showInfo('Gara annullata', 1500); return; }
+  const key = `${loadedProj.centerLat.toFixed(2)},${loadedProj.centerLng.toFixed(2)}`;
+  if (!mission.start(loadedRoads, loadedProj, car, key)) ui.showError('Poche strade qui per una gara.');
+}
+function toggleMute() { ui.showInfo(audio.toggleMute() ? 'Audio disattivato' : 'Audio attivo', 1200); }
 
-flyBtn?.addEventListener('click', toggleFly);
+$('btn-fly')?.addEventListener('click', toggleFly);
+$('btn-camera')?.addEventListener('click', cycleCamera);
+$('btn-race')?.addEventListener('click', toggleRace);
+$('side-race-btn')?.addEventListener('click', toggleRace);
+$('side-camera-btn')?.addEventListener('click', cycleCamera);
+$('btn-reset')?.addEventListener('click', resetToRoad);
 
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (e.code === 'KeyF') toggleFly();
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.repeat) return;
+  switch (e.code) {
+    case 'KeyF': toggleFly(); break;
+    case 'KeyC': cycleCamera(); break;
+    case 'KeyR': resetToRoad(); break;
+    case 'KeyT': toggleRace(); break;
+    case 'KeyM': toggleMute(); break;
+    case 'KeyN': {
+      const hours = [7, 12, 18.6, 21.5];
+      const h = daynight.hour;
+      const next = hours.find(x => x > h + 0.1) ?? hours[0];
+      setTimeAuto(false);
+      daynight.setHour(next);
+      ui.showInfo(`Ora: ${fmtHour(next)}`, 1000);
+      break;
+    }
+  }
 });
 
-// ── Load default area on startup ──────────────────────────────────────────────
-isLoading = true;
-ui.showLoading('Loading OSM data…');
-loadArea(DEFAULT_LAT, DEFAULT_LNG)
-  .catch((err) => {
-    console.error('Failed to load default area:', err);
-    ui.showError('Could not load default area. Try searching for a city.');
-  })
-  .finally(() => {
-    isLoading = false;
-    ui.hideLoading();
-  });
+// ── Startup: last place, else default ─────────────────────────────────────────
+{
+  const last = JSON.parse(localStorage.getItem('osm3d_last') || 'null');
+  const lat = last?.lat ?? DEFAULT_LAT, lng = last?.lng ?? DEFAULT_LNG;
+  isLoading = true;
+  ui.showLoading('Caricamento dati OSM…');
+  loadArea(lat, lng)
+    .catch((err) => {
+      console.error('Failed to load area:', err);
+      ui.showError('Impossibile caricare la zona. Cerca una città o usa il GPS.');
+    })
+    .finally(() => { isLoading = false; ui.hideLoading(); });
+}
 
 // ── Render loop ───────────────────────────────────────────────────────────────
 const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0;
 
 function animate() {
   requestAnimationFrame(animate);
-
   const rawDt = clock.getDelta();
-  const dt    = Math.min(rawDt, 0.05);
-  totalTime  += dt;
+  const dt = Math.min(rawDt, 0.05);
+  totalTime += dt;
 
-  controls.update();
+  controls.update(dt);
+  car.obstacles = traffic.obstacles;
   car.update(dt, controls.state);
-  carMesh.sync(car.state, elevFn);
-  camera.update(car.state, dt, elevFn);
-  traffic.update(dt);
+  const s = car.state;
+  const night = daynight.nightFactor;
 
-  // Day/night cycle
-  daynight.update();
+  carMesh.sync(s, elevFn, { night, dt });
+  carMesh.group.visible = !camera.isInterior || camera.modeName !== 'Bumper';
+  camera.update(s, dt, elevFn);
+  traffic.update(dt, s, night);
+  daynight.update(camera.threeCamera);
+  mission.update(dt, s, loadedProj, elevFn, totalTime);
+  audio.update(s, dt);
 
-  // Animated water
-  if (waterMesh?.material?.uniforms?.time) {
-    waterMesh.material.uniforms.time.value = totalTime;
-  }
+  buildingUniforms.uNight.value = night;
+  const wetTarget = weather.type === 'rain' ? 1 : weather.type === 'snow' ? 0.4 : 0;
+  roadUniforms.uWet.value += (wetTarget - roadUniforms.uWet.value) * Math.min(1, dt * 0.3);
+  if (waterMesh?.material?.uniforms?.time) waterMesh.material.uniforms.time.value = totalTime;
+  weather.update(dt, s.x, s.y ?? 0, s.z);
 
-  // Weather particles
-  weather.update(dt, car.state.x, car.state.y ?? 0, car.state.z);
+  if (minimap) minimap.draw(s, loadedProj, mission.target(loadedProj));
+  followShadow(sun, s.x, elevFn ? elevFn(s.x, s.z) : 0, s.z);
 
-  if (minimap) minimap.draw(car.state, loadedProj);
+  ui.updateHUD(s);
+  checkWorldBounds();
+  postfx.render(night);
 
-  // Shadow frustum follows car
-  sun.target.position.set(car.state.x, 0, car.state.z);
-  sun.target.updateMatrixWorld();
-
-  ui.updateHUD(car.state);
-  _checkWorldBounds();
-
-  if (useSSAO && composer) {
-    composer.render();
-  } else {
-    renderer.render(scene, camera.threeCamera);
+  // Adaptive quality: drop one preset if the frame rate stays low
+  // (ignore loading hitches: geometry building blocks the main thread)
+  if (isLoading || rawDt > 0.25) { fpsAcc = 0; fpsN = 0; }
+  else { fpsAcc += rawDt; fpsN++; }
+  if (fpsAcc > 5) {
+    const fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
+    if (fps < 28 && settings.autoQuality !== false) {
+      const order = ['ultra', 'high', 'medium', 'low'];
+      const i = order.indexOf(postfx.preset);
+      if (i >= 0 && i < order.length - 1) {
+        postfx.setQuality(order[i + 1]);
+        ['setting-quality', 'side-quality'].forEach(id => { if ($(id)) $(id).value = order[i + 1]; });
+        ui.showInfo(`Qualità ridotta a "${order[i + 1]}" (${fps.toFixed(0)} fps)`, 2500);
+      }
+    }
   }
 }
 animate();
 
-// ── Auto world reload ─────────────────────────────────────────────────────────
+// Debug handle (handy from the devtools console)
+window.__osm3d = { scene, sun, car, daynight, camera, postfx, traffic };
 
-function _checkWorldBounds() {
+// ── Seamless streaming: prefetch ahead, reload when far from centre ──────────
+// Reload centres are snapped to a ~220 m grid so the area the car is heading
+// to can be prefetched (OSM + DEM) and the reload becomes a cache hit.
+const SNAP = 0.002;
+const snap = (v) => Math.round(v / SNAP) * SNAP;
+let prefetched = '';
+function checkWorldBounds() {
   if (isLoading) return;
+  const { x, z } = car;
+  const dist = Math.hypot(x, z);
 
-  const { x, z } = car.state;
-  const dist = Math.sqrt(x * x + z * z);
+  if (dist > WORLD_RELOAD_TRIGGER * 0.55 && dist <= WORLD_RELOAD_TRIGGER) {
+    const lead = WORLD_RELOAD_TRIGGER - dist + 30;
+    const g = loadedProj.unproject(x + Math.sin(car.angle) * lead, z + Math.cos(car.angle) * lead);
+    const lat = snap(g.lat), lon = snap(g.lon);
+    const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+    if (key !== prefetched) {
+      prefetched = key;
+      prefetchOSMData(lat, lon, LOAD_RADIUS_METERS);
+      fetchElevation(lat, lon, LOAD_RADIUS_METERS);
+    }
+  }
   if (dist <= WORLD_RELOAD_TRIGGER) return;
 
-  const savedCarX = x;
-  const savedCarZ = z;
-  const { lat, lon } = loadedProj.unproject(savedCarX, savedCarZ);
-
+  const g = loadedProj.unproject(x, z);
+  const lat = snap(g.lat), lon = snap(g.lon);
+  const c = loadedProj.project(lat, lon); // new origin expressed in current coordinates
   isLoading = true;
-  ui.setStatus('⟳ Loading nearby area…');
-
-  loadArea(lat, lon, { preserveCar: true, savedCarX, savedCarZ })
-    .catch((err) => {
-      console.warn('Auto-reload failed:', err);
-      ui.showError('Could not load nearby area.');
-    })
-    .finally(() => {
-      isLoading = false;
-    });
+  ui.setStatus('⟳ Caricamento zona vicina…');
+  loadArea(lat, lon, { preserveCar: true, savedCarX: c.x, savedCarZ: c.z })
+    .catch((err) => { console.warn('Auto-reload failed:', err); ui.showError('Impossibile caricare la zona vicina.'); })
+    .finally(() => { isLoading = false; });
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+function loadSettings() {
+  const def = { maxSpeed: 198, collisions: true, esc: true, satellite: true, quality: defaultQuality(),
+                hour: 12, realTime: false, weather: 'none' };
+  try { return { ...def, ...JSON.parse(localStorage.getItem('osm3d_settings') || '{}') }; }
+  catch { return def; }
+}
+function saveSettings() { localStorage.setItem('osm3d_settings', JSON.stringify(settings)); }
+
+const VEHICLE_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified',
+  'residential', 'living_street', 'service', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+
+function buildRoadSegments(roads, proj) {
+  const segs = [];
+  for (const r of roads) {
+    if (!VEHICLE_ROADS.has(r.highway) || r.bridge) continue;
+    for (let i = 0; i < r.nodes.length - 1; i++) {
+      const a = proj.project(r.nodes[i].lat, r.nodes[i].lon), b = proj.project(r.nodes[i + 1].lat, r.nodes[i + 1].lon);
+      segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
+    }
+  }
+  return segs;
+}
+
+function nearestRoadPoint(x, z) {
+  let best = null, bd = Infinity;
+  for (const s of roadSegs) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz;
+    if (l2 < 0.01) continue;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
+    const px = s.ax + t * dx, pz = s.az + t * dz;
+    const d = (px - x) ** 2 + (pz - z) ** 2;
+    if (d < bd) { bd = d; best = { x: px, z: pz, angle: Math.atan2(dx, dz) }; }
+  }
+  return best;
+}
 
 function findStartPosition(roads, proj) {
-  const PREFERRED = new Set(['residential', 'secondary', 'tertiary', 'primary']);
-
-  for (const pass of [PREFERRED, null]) {
-    let best     = null;
-    let bestDist = Infinity;
-
+  const PREFERRED = new Set(['residential', 'secondary', 'tertiary', 'primary', 'unclassified']);
+  for (const pass of [PREFERRED, VEHICLE_ROADS]) {
+    let best = null, bestDist = Infinity;
     for (const road of roads) {
-      if (pass && !pass.has(road.highway)) continue;
-      if (!road.nodes || road.nodes.length < 2) continue;
-
+      if (!pass.has(road.highway) || road.bridge || !road.nodes || road.nodes.length < 2) continue;
       for (let i = 0; i < road.nodes.length - 1; i++) {
-        const n0 = road.nodes[i];
-        const n1 = road.nodes[i + 1];
-        if (!n0?.lat || !n1?.lat) continue;
-
-        const p0 = proj.project(n0.lat, n0.lon);
-        const p1 = proj.project(n1.lat, n1.lon);
-        if (!isFinite(p0.x) || !isFinite(p0.z)) continue;
-
-        const mx   = (p0.x + p1.x) / 2;
-        const mz   = (p0.z + p1.z) / 2;
+        const p0 = proj.project(road.nodes[i].lat, road.nodes[i].lon);
+        const p1 = proj.project(road.nodes[i + 1].lat, road.nodes[i + 1].lon);
+        if (Math.hypot(p1.x - p0.x, p1.z - p0.z) < 12) continue; // need room to start
+        const mx = (p0.x + p1.x) / 2, mz = (p0.z + p1.z) / 2;
         const dist = mx * mx + mz * mz;
-
-        if (dist < bestDist) {
-          bestDist = dist;
-          const dx = p1.x - p0.x, dz = p1.z - p0.z;
-          best = { x: mx, z: mz, angle: Math.atan2(dx, dz) };
-        }
+        if (dist < bestDist) { bestDist = dist; best = { x: mx, z: mz, angle: Math.atan2(p1.x - p0.x, p1.z - p0.z) }; }
       }
     }
-
     if (best) return best;
   }
-
   return { x: 0, z: 0, angle: 0 };
 }
 
 function buildCollidables(buildings, barriers, proj) {
   const segs = [];
-
-  for (const bldg of buildings) {
-    if (!bldg.nodes?.length) continue;
-    for (let i = 0; i < bldg.nodes.length - 1; i++) {
-      const a = proj.project(bldg.nodes[i].lat, bldg.nodes[i].lon);
-      const b = proj.project(bldg.nodes[i + 1].lat, bldg.nodes[i + 1].lon);
+  const add = (nodes) => {
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const a = proj.project(nodes[i].lat, nodes[i].lon), b = proj.project(nodes[i + 1].lat, nodes[i + 1].lon);
       segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
     }
-  }
-
-  for (const barrier of barriers) {
-    if (!barrier.nodes?.length) continue;
-    for (let i = 0; i < barrier.nodes.length - 1; i++) {
-      const a = proj.project(barrier.nodes[i].lat, barrier.nodes[i].lon);
-      const b = proj.project(barrier.nodes[i + 1].lat, barrier.nodes[i + 1].lon);
-      segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
-    }
-  }
-
+  };
+  for (const b of buildings) if (b.nodes?.length) add(b.nodes);
+  for (const b of barriers) if (b.nodes?.length && b.barrierType !== 'hedge') add(b.nodes);
   return segs;
 }
 
 function disposeGroup(obj) {
-  obj.traverse((child) => {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) {
-      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-      else child.material.dispose();
-    }
+  obj.traverse((c) => {
+    c.geometry?.dispose();
+    if (c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => m.dispose());
   });
 }

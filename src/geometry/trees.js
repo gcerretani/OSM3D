@@ -58,9 +58,9 @@ export function buildTreeMesh(trees, treeRows, proj, elevFn = null) {
   const foliageGeo = new THREE.ConeGeometry(1.4, 3.5, 7);
 
   // 3. Two materials (deciduous + conifer); InstancedMesh supports per-instance colour
-  const trunkMat     = new THREE.MeshLambertMaterial({ color: TREE_TRUNK_COLOR });
-  const decidMat     = new THREE.MeshLambertMaterial({ color: TREE_FOLIAGE_DEFAULT });
-  const coniferMat   = new THREE.MeshLambertMaterial({ color: TREE_FOLIAGE_CONIFER });
+  const trunkMat     = new THREE.MeshStandardMaterial({ roughness: 0.9, color: TREE_TRUNK_COLOR });
+  const decidMat     = new THREE.MeshStandardMaterial({ roughness: 0.9, color: TREE_FOLIAGE_DEFAULT });
+  const coniferMat   = new THREE.MeshStandardMaterial({ roughness: 0.9, color: TREE_FOLIAGE_CONIFER });
 
   // Split into deciduous and conifer buckets for two InstancedMesh objects
   const decid   = instances.filter(t => !t.conifer);

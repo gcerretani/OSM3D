@@ -1,107 +1,183 @@
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
 
-// Time keyframes: hour → scene state
-// Each entry: { h, sky, fog, fogDensity, ambI, ambColor, sunI, sunColor, hemiI }
-const KEYS = [
-  { h:  0, sky: 0x060a1a, fog: 0x05080f, fogD: 0.0050, ambI: 0.06, ambC: 0x1a2040, sunI: 0.0,  sunC: 0xfff3d0, hemiI: 0.04 },
-  { h:  5, sky: 0x1a1a3a, fog: 0x12121e, fogD: 0.0045, ambI: 0.09, ambC: 0x1a2040, sunI: 0.0,  sunC: 0xfff3d0, hemiI: 0.06 },
-  { h:  6, sky: 0xe05018, fog: 0xcc4010, fogD: 0.0038, ambI: 0.22, ambC: 0xffcc88, sunI: 0.25, sunC: 0xff8833, hemiI: 0.12 },
-  { h:  8, sky: 0x5a9fd8, fog: 0x70aed0, fogD: 0.0030, ambI: 0.50, ambC: 0xfff0d8, sunI: 0.80, sunC: 0xffe8b0, hemiI: 0.28 },
-  { h: 12, sky: 0x87ceeb, fog: 0x9bc8d8, fogD: 0.0028, ambI: 0.65, ambC: 0xfff8e7, sunI: 1.15, sunC: 0xfff3d0, hemiI: 0.35 },
-  { h: 16, sky: 0x78b8e0, fog: 0x88b4cc, fogD: 0.0030, ambI: 0.58, ambC: 0xfff0d0, sunI: 0.90, sunC: 0xffe0a0, hemiI: 0.30 },
-  { h: 18, sky: 0xe06020, fog: 0xcc5018, fogD: 0.0038, ambI: 0.28, ambC: 0xffcc88, sunI: 0.40, sunC: 0xff7733, hemiI: 0.14 },
-  { h: 20, sky: 0x1e1a38, fog: 0x161220, fogD: 0.0044, ambI: 0.10, ambC: 0x1a2040, sunI: 0.0,  sunC: 0xfff3d0, hemiI: 0.07 },
-  { h: 24, sky: 0x060a1a, fog: 0x05080f, fogD: 0.0050, ambI: 0.06, ambC: 0x1a2040, sunI: 0.0,  sunC: 0xfff3d0, hemiI: 0.04 },
-];
+const DEG = Math.PI / 180;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-function lerp(a, b, t) { return a + (b - a) * t; }
-function lerpColor(ca, cb, t) { return new THREE.Color(ca).lerp(new THREE.Color(cb), t); }
-function easeInOut(t) { return t * t * (3 - 2 * t); }
-
+/**
+ * Physically based sky + sun.
+ *
+ * - Sun direction from real solar geometry (latitude, day of year, solar time).
+ * - Preetham/Hosek-style atmospheric scattering via three's Sky shader.
+ * - The same sky is rendered into a PMREM cube → scene.environment, so every
+ *   PBR material receives matching image-based lighting and reflections.
+ * - Overcast factor (weather) raises turbidity, dims the sun, thickens fog.
+ */
 export class DayNightCycle {
-  /**
-   * @param {THREE.Scene}            scene
-   * @param {THREE.DirectionalLight} sun
-   * @param {THREE.AmbientLight}     ambient
-   * @param {THREE.HemisphereLight}  hemi
-   */
-  constructor(scene, sun, ambient, hemi) {
-    this._scene   = scene;
-    this._sun     = sun;
-    this._ambient = ambient;
-    this._hemi    = hemi;
-    this._hour    = 12; // noon by default
-    this._useReal = false;
+  constructor(scene, sun, ambient, hemi, renderer) {
+    this._scene = scene; this._sun = sun; this._ambient = ambient; this._hemi = hemi;
+    this._renderer = renderer;
+    this._hour = 12; this._useReal = false;
+    this._lat = 41.9; this._lng = 12.5;
+    this._overcast = 0;
+    this._dayOfYear = dayOfYear(new Date());
+
+    this.sky = new Sky();
+    this.sky.scale.setScalar(1800);
+    this.sky.material.depthWrite = false;
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -1;
+    this._skyGain = { value: 1 };
+    this._skyNight = { value: new THREE.Color(0x02040c) };
+    this.sky.material.onBeforeCompile = (sh) => {
+      sh.uniforms.uGain = this._skyGain;
+      sh.uniforms.uNightCol = this._skyNight;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', 'uniform float uGain;\nuniform vec3 uNightCol;\nvoid main() {')
+        .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(uNightCol, gl_FragColor.rgb, uGain);\n#include <tonemapping_fragment>');
+    };
+    scene.add(this.sky);
+    this.stars = makeStars();
+    scene.add(this.stars);
+
+    // Separate tiny scene for PMREM capture of the sky
+    this._envScene = new THREE.Scene();
+    this._envSky = new Sky();
+    this._envSky.scale.setScalar(100);
+    this._envScene.add(this._envSky);
+    this._pmrem = new THREE.PMREMGenerator(renderer);
+    this._envRT = null;
+    this._lastEnvKey = '';
+
+    this.sunDir = new THREE.Vector3(0, 1, 0);
+    this.elevation = 45;
     this._apply();
   }
 
-  /** Set time of day (0–24 hours). */
-  setHour(h) {
-    this._hour    = ((h % 24) + 24) % 24;
-    this._useReal = false;
-    this._apply();
-  }
+  setLocation(lat, lng) { this._lat = lat; this._lng = lng; this._apply(); }
+  setHour(h) { this._hour = ((h % 24) + 24) % 24; this._useReal = false; this._apply(); }
+  setRealTime(on) { this._useReal = on; if (on) this._syncReal(); }
+  setOvercast(f) { this._overcast = f; this._apply(); }
 
-  /** Switch to real-clock mode (reads browser time). */
-  setRealTime(enabled) {
-    this._useReal = enabled;
-    if (enabled) this._syncReal();
-  }
+  get hour() { return this._hour; }
+  /** 0 = full day … 1 = full night. */
+  get nightFactor() { return 1 - smooth(-6, 4, this.elevation); }
+  get isNight() { return this.nightFactor > 0.5; }
 
-  get hour()    { return this._hour; }
-  get isNight() { return this._hour < 6 || this._hour >= 20; }
-
-  update() {
+  update(camera) {
     if (this._useReal) this._syncReal();
+    if (camera) { this.sky.position.copy(camera.position); this.stars.position.copy(camera.position); }
   }
 
   _syncReal() {
     const now = new Date();
-    this._hour = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
-    this._apply();
+    // Solar time at the loaded longitude, independent of the browser's time zone
+    const utcH = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+    const h = ((utcH + this._lng / 15) % 24 + 24) % 24;
+    if (Math.abs(h - this._hour) > 0.01) { this._hour = h; this._apply(); }
   }
 
   _apply() {
-    const h = this._hour;
+    // ── Solar position ──────────────────────────────────────────────────────
+    const decl = -23.44 * DEG * Math.cos(2 * Math.PI * (this._dayOfYear + 10) / 365);
+    const lat  = this._lat * DEG;
+    const H    = (this._hour - 12) * 15 * DEG;
+    const sinEl = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
+    const el = Math.asin(sinEl);
+    const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
+    this.elevation = el / DEG;
+    // Scene: north = −Z, east = +X
+    this.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
 
-    // Find surrounding keyframes
-    let i0 = KEYS.length - 2;
-    for (let i = 0; i < KEYS.length - 1; i++) {
-      if (h <= KEYS[i + 1].h) { i0 = i; break; }
+    const oc   = this._overcast;
+    const day  = smooth(-4, 8, this.elevation);
+    const gold = 1 - smooth(2, 25, this.elevation);
+
+    // ── Sky shader ─────────────────────────────────────────────────────────
+    for (const s of [this.sky, this._envSky]) {
+      const u = s.material.uniforms;
+      u.turbidity.value       = 2.5 + oc * 12;
+      u.rayleigh.value        = 1.2 + gold * 1.5 - oc * 0.8;
+      u.mieCoefficient.value  = 0.004 + oc * 0.02;
+      u.mieDirectionalG.value = 0.8 - oc * 0.3;
+      u.sunPosition.value.copy(this.sunDir);
     }
-    const k0 = KEYS[i0];
-    const k1 = KEYS[i0 + 1];
-    const t  = easeInOut((h - k0.h) / (k1.h - k0.h));
 
-    // Sky background
-    this._scene.background = lerpColor(k0.sky, k1.sky, t);
+    // Fade the scattering sky into a deep night blue after dusk, reveal stars
+    this._skyGain.value = smooth(-9, -1, this.elevation) * (1 - oc * 0.2);
+    this.stars.material.opacity = (1 - smooth(-12, -4, this.elevation)) * (1 - oc);
+    this.stars.visible = this.stars.material.opacity > 0.01;
 
-    // Fog
+    // ── Sun light (moonlight when below the horizon) ───────────────────────
+    const sunColor = new THREE.Color(0xff9a50).lerp(new THREE.Color(0xfff6ea), 1 - gold);
+    if (this.elevation > -3) {
+      this._sun.color.copy(sunColor);
+      this._sun.intensity = 3.4 * smooth(-3, 6, this.elevation) * (1 - oc * 0.85);
+      this._sun.position.copy(this.sunDir).multiplyScalar(600);
+    } else {
+      // Moon: opposite-ish direction, cool and dim — still casts soft shadows
+      this._sun.color.set(0x8fa8ff);
+      this._sun.intensity = 0.12 * (1 - oc * 0.7);
+      this._sun.position.set(-this.sunDir.x, Math.max(0.35, -this.sunDir.y), -this.sunDir.z).normalize().multiplyScalar(600);
+    }
+    this._sun.visible = this._sun.intensity > 0.01;
+    this._sun.userData.dir = this._sun.position.clone().normalize();
+
+    // ── Fill lights + IBL ──────────────────────────────────────────────────
+    this._scene.environmentIntensity = 0.03 + 0.85 * day * (1 - oc * 0.3);
+    // At night the hemisphere light stands in for city lighting: sodium/LED
+    // street lamps bouncing off the ground, a faint blue sky dome above.
+    const night = 1 - day;
+    this._hemi.color.set(0x9db8ff).lerp(new THREE.Color(0x4a5a80), night);
+    this._hemi.groundColor.set(0x3a3428).lerp(new THREE.Color(0x6e665e), night);
+    this._hemi.intensity = 0.06 + night * 0.4 + oc * 0.4 * day;
+    this._ambient.intensity = 0.02;
+
+    // ── Fog colour ≈ sky horizon ───────────────────────────────────────────
+    const fogDay = new THREE.Color(0xbfd0e2).lerp(new THREE.Color(0xe0b088), gold * day);
+    const fog = new THREE.Color(0x0a0f1e).lerp(fogDay, day).lerp(new THREE.Color(0x9aa0a8).multiplyScalar(0.25 + 0.75 * day), oc * 0.8);
     if (this._scene.fog) {
-      this._scene.fog.color.copy(lerpColor(k0.fog, k1.fog, t));
-      this._scene.fog.density = lerp(k0.fogD, k1.fogD, t);
+      this._scene.fog.color.copy(fog);
+      this._scene.fog.density = 0.0009 + oc * 0.0035 + (1 - day) * 0.0006;
     }
+    this._scene.background = fog; // visible only if the sky is hidden
 
-    // Ambient light
-    this._ambient.intensity = lerp(k0.ambI, k1.ambI, t);
-    this._ambient.color.copy(lerpColor(k0.ambC, k1.ambC, t));
+    this._renderer.toneMappingExposure = 0.9 + (1 - day) * 0.35;
 
-    // Sun directional light
-    const sunI = lerp(k0.sunI, k1.sunI, t);
-    this._sun.intensity = sunI;
-    this._sun.visible   = sunI > 0.005;
-    this._sun.color.copy(lerpColor(k0.sunC, k1.sunC, t));
-
-    // Sun position: simple elliptical orbit
-    const angle = (h / 24) * Math.PI * 2 - Math.PI * 0.5;
-    const elev  = Math.sin((h - 6) / 12 * Math.PI); // 0 at dawn/dusk, 1 at noon
-    this._sun.position.set(
-      Math.cos(angle) * 400,
-      Math.max(10, elev * 450),
-      Math.sin(angle) * 250,
-    );
-
-    // Hemisphere fill
-    this._hemi.intensity = lerp(k0.hemiI, k1.hemiI, t);
+    this._updateEnv();
   }
+
+  _updateEnv() {
+    const key = `${this.elevation.toFixed(1)}|${this._overcast.toFixed(2)}`;
+    if (key === this._lastEnvKey) return;
+    this._lastEnvKey = key;
+    const rt = this._pmrem.fromScene(this._envScene, 0, 0.1, 200);
+    if (this._envRT) this._envRT.dispose();
+    this._envRT = rt;
+    this._scene.environment = rt.texture;
+  }
+}
+
+function makeStars() {
+  const N = 2500, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const u = Math.random(), v = Math.random() * 0.95 + 0.05;  // upper hemisphere
+    const th = 2 * Math.PI * u, y = v, r = Math.sqrt(1 - y * y);
+    pos.set([Math.cos(th) * r * 1500, y * 1500, Math.sin(th) * r * 1500], i * 3);
+    const b = 0.4 + Math.random() ** 3 * 2.5, t = Math.random();
+    col.set([b * (0.85 + 0.15 * t), b * 0.9, b * (1.05 - 0.15 * t)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true,
+    transparent: true, depthWrite: false, fog: false, toneMapped: false });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  p.renderOrder = -1;
+  return p;
+}
+
+function dayOfYear(d) {
+  return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
 }

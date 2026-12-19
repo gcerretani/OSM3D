@@ -47,7 +47,7 @@ export function buildRailwayMesh(railways, proj, elevFn = null) {
   if (railGeos.length > 0) {
     const merged = mergeGeometries(railGeos, false);
     railGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({ color: RAILWAY_COLOR });
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9, color: RAILWAY_COLOR });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     mesh.position.y    = 0.06; // slightly above terrain to avoid z-fighting
@@ -57,7 +57,7 @@ export function buildRailwayMesh(railways, proj, elevFn = null) {
   if (sleeperGeos.length > 0) {
     const merged = mergeGeometries(sleeperGeos, false);
     sleeperGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({ color: RAILWAY_SLEEPER_COLOR });
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9, color: RAILWAY_SLEEPER_COLOR });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     mesh.position.y    = 0.04;

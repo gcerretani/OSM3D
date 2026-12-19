@@ -225,6 +225,63 @@
     #hud-kmh   { font-size: 11px; color: #aaa; }
     #hud-odo   { font-size: 11px; color: #666; margin-top: 5px; font-variant-numeric: tabular-nums; }
 
+    #hud-gear-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+    #hud-gear { font-size: 14px; font-weight: bold; color: #ffd27e; min-width: 12px; }
+    #hud-rpm { flex: 1; height: 5px; background: rgba(255,255,255,0.12); border-radius: 3px; overflow: hidden; min-width: 60px; }
+    #hud-rpm-bar { height: 100%; width: 0; background: linear-gradient(90deg, #4dd0ff 0%, #4dd0ff 70%, #ffb347 85%, #ff4d4d 100%); background-size: 100px 100%; }
+
+    #search-panel { position: fixed; }
+    #search-results {
+      position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 4px;
+      list-style: none; display: none; max-height: 50vh; overflow-y: auto;
+      background: rgba(10,10,20,0.94); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    }
+    #search-results.visible { display: block; }
+    .sr-item { padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+    .sr-item:hover, .sr-item.active { background: rgba(77,159,255,0.22); }
+    .sr-item.sr-gps .sr-main { color: #8dffb0; }
+    .sr-main { font-size: 14px; color: white; }
+    .sr-sub  { font-size: 12px; color: rgba(255,255,255,0.5); margin-top: 2px; }
+    .icon-btn {
+      width: 36px; height: 36px; flex-shrink: 0; padding: 0; font-size: 17px;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px; cursor: pointer; color: white;
+    }
+    .icon-btn:hover { background: rgba(255,255,255,0.18); }
+    .settings-help { font-size: 11.5px; line-height: 1.6; color: rgba(255,255,255,0.55); margin-top: 10px;
+      border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px; }
+    .settings-help b { color: rgba(255,255,255,0.85); font-weight: 600; }
+
+    #race-hud {
+      position: fixed; top: 80px; right: 24px; display: none; text-align: right;
+      background: rgba(10,10,20,0.78); backdrop-filter: blur(6px); color: white;
+      padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(45,255,176,0.35);
+      font-family: system-ui, sans-serif;
+    }
+    #race-hud.visible { display: block; }
+    #race-timer { font-size: 26px; font-weight: 700; color: #2dffb0; font-variant-numeric: tabular-nums; }
+    #race-cp, #race-best { font-size: 12px; color: rgba(255,255,255,0.7); margin-top: 3px; }
+    #drift-score {
+      position: fixed; top: 30%; left: 50%; transform: translateX(-50%);
+      font: 800 26px system-ui, sans-serif; color: #ffd27e; letter-spacing: 1px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.6); opacity: 0; transition: opacity 0.25s; pointer-events: none;
+    }
+    #drift-score.visible { opacity: 1; }
+    #banner {
+      position: fixed; top: 20%; left: 50%; transform: translateX(-50%) scale(0.96);
+      font: 800 30px system-ui, sans-serif; color: white; text-shadow: 0 3px 16px rgba(0,0,0,0.7);
+      opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none; text-align: center;
+    }
+    #banner.visible { opacity: 1; transform: translateX(-50%) scale(1); }
+    #attribution {
+      position: fixed; bottom: 2px; left: 50%; transform: translateX(-50%);
+      font: 10px system-ui, sans-serif; color: rgba(255,255,255,0.6); text-shadow: 0 1px 2px #000;
+      white-space: nowrap; pointer-events: auto;
+    }
+    #attribution a { color: inherit; }
+    #error-toast[data-kind="info"] { background: rgba(20,40,70,0.92); border-color: rgba(100,160,255,0.4); }
+
     /* ── Zoom controls ─────────────────────────────────────────────────────── */
     #zoom-controls {
       position: fixed; bottom: 24px; right: 24px;
@@ -396,10 +453,11 @@
     <!-- Search bar + GPS button -->
     <div id="search-panel">
       <input id="search-input" type="text"
-        placeholder="Search a city or place… (e.g. Rome, Tokyo)"
-        autocomplete="off" />
-      <button id="search-btn">Go</button>
-      <button id="gps-btn" title="Use my current location">
+        placeholder="Cerca un luogo, indirizzo o coordinate…"
+        autocomplete="off" spellcheck="false" />
+      <ul id="search-results"></ul>
+      <button id="search-btn">Vai</button>
+      <button id="gps-btn" title="La mia posizione (GPS)">
         <!-- Crosshair / location icon -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="12" cy="12" r="6"/>
@@ -410,7 +468,9 @@
           <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
         </svg>
       </button>
-      <button id="btn-fly" title="Fly mode (F)">&#9992;</button>
+      <button id="btn-fly" title="Modalità volo (F)">&#9992;</button>
+      <button id="btn-camera" class="icon-btn" title="Cambia visuale (C)">&#127909;</button>
+      <button id="btn-race" class="icon-btn" title="Gara a checkpoint (T)">&#127937;</button>
       <button id="settings-btn" title="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/>
@@ -429,25 +489,44 @@
 
     <!-- Settings panel (dropdown below search bar) -->
     <div id="settings-panel">
-      <div class="settings-title">Settings</div>
+      <div class="settings-title">Impostazioni</div>
       <div class="settings-row">
-        <label for="setting-max-speed">Max speed</label>
+        <label for="setting-quality">Grafica</label>
+        <select id="setting-quality" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;">
+          <option value="low">Bassa</option>
+          <option value="medium">Media</option>
+          <option value="high">Alta</option>
+          <option value="ultra">Ultra</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <label for="setting-satellite">Foto satellitare</label>
+        <input type="checkbox" id="setting-satellite">
+        <span class="hint">terreno reale</span>
+      </div>
+      <div class="settings-row">
+        <label for="setting-max-speed">Velocità max</label>
         <input type="range" id="setting-max-speed" min="30" max="250" step="5" value="198">
         <span class="val" id="setting-max-speed-val">198 km/h</span>
       </div>
       <div class="settings-row">
-        <label for="setting-collisions">Abilita urti <span class="beta-badge">beta</span></label>
+        <label for="setting-collisions">Collisioni</label>
         <input type="checkbox" id="setting-collisions">
       </div>
       <div class="settings-row">
-        <label for="setting-time">Ora del giorno</label>
+        <label for="setting-esc">ESC</label>
+        <input type="checkbox" id="setting-esc">
+        <span class="hint">off per derapare</span>
+      </div>
+      <div class="settings-row">
+        <label for="setting-time">Ora (solare)</label>
         <input type="range" id="setting-time" min="0" max="24" step="0.25" value="12">
         <span class="val" id="setting-time-val">12:00</span>
       </div>
       <div class="settings-row">
         <label for="setting-time-auto">Ora reale</label>
         <input type="checkbox" id="setting-time-auto">
-        <span class="hint">usa l'orologio</span>
+        <span class="hint">sole del luogo, ora</span>
       </div>
       <div class="settings-row">
         <label for="setting-weather">Meteo</label>
@@ -457,10 +536,9 @@
           <option value="snow">Neve</option>
         </select>
       </div>
-      <div class="settings-row">
-        <label for="setting-ssao">Ombre AO</label>
-        <input type="checkbox" id="setting-ssao">
-        <span class="hint">SSAO (costa GPU)</span>
+      <div class="settings-help">
+        <b>WASD/frecce</b> guida · <b>Spazio</b> freno a mano · <b>C</b> visuale · <b>R</b> torna in strada<br>
+        <b>T</b> gara · <b>N</b> ora del giorno · <b>F</b> volo · <b>M</b> audio · <b>Gamepad</b> supportato
       </div>
     </div>
 
@@ -473,8 +551,16 @@
         <span id="hud-speed">0</span>
         <span id="hud-kmh">km/h</span>
       </div>
+      <div id="hud-gear-row"><span id="hud-gear">1</span><div id="hud-rpm"><div id="hud-rpm-bar"></div></div></div>
       <div id="hud-odo">0 m</div>
     </div>
+
+    <!-- Race HUD / drift / banners -->
+    <div id="race-hud"><div id="race-timer">0:00.00</div><div id="race-cp"></div><div id="race-best"></div></div>
+    <div id="drift-score"></div>
+    <div id="banner"></div>
+    <div id="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+      Imagery © Esri, Maxar, Earthstar Geographics · DEM: AWS Terrain Tiles · Geocoding: Photon/Nominatim</div>
 
     <!-- Mini-map -->
     <div id="minimap">
@@ -510,6 +596,7 @@
       <div class="touch-cluster right-cluster">
         <div class="touch-btn" id="btn-gas">&#9650;</div>
         <div class="touch-btn" id="btn-brake">&#9660;</div>
+        <div class="touch-btn" id="btn-handbrake" title="Freno a mano">&#8987;</div>
       </div>
     </div>
 
@@ -543,8 +630,29 @@
           Modalità volo
         </button>
 
+        <button class="side-menu-btn" id="side-camera-btn"><span class="btn-icon">&#127909;</span>Cambia visuale</button>
+        <button class="side-menu-btn" id="side-race-btn"><span class="btn-icon">&#127937;</span>Gara a checkpoint</button>
+        <button class="side-menu-btn" id="btn-reset"><span class="btn-icon">&#8634;</span>Torna in strada</button>
+
         <div class="side-menu-divider"></div>
         <div class="side-menu-section-title">Impostazioni</div>
+
+        <div class="side-menu-row">
+          <label for="side-quality">Grafica</label>
+          <select id="side-quality" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;">
+            <option value="low">Bassa</option><option value="medium">Media</option>
+            <option value="high">Alta</option><option value="ultra">Ultra</option>
+          </select>
+        </div>
+        <div class="side-menu-row">
+          <label for="side-satellite">Satellite</label>
+          <input type="checkbox" id="side-satellite">
+        </div>
+        <div class="side-menu-row">
+          <label for="side-esc">ESC</label>
+          <input type="checkbox" id="side-esc">
+          <span class="hint">off per derapare</span>
+        </div>
 
         <!-- Max speed -->
         <div class="side-menu-row">
@@ -555,7 +663,7 @@
 
         <!-- Collisions toggle -->
         <div class="side-menu-row">
-          <label for="side-collisions">Abilita urti <span class="beta-badge">beta</span></label>
+          <label for="side-collisions">Collisioni</label>
           <input type="checkbox" id="side-collisions">
         </div>
 

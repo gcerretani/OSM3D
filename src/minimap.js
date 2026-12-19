@@ -34,7 +34,7 @@ export class Minimap {
   }
 
   /** Call once per frame from the render loop. */
-  draw(carState, proj) {
+  draw(carState, proj, target = null) {
     if (!proj) return;
     this._proj = proj;
 
@@ -101,6 +101,23 @@ export class Minimap {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+
+    // ── Race checkpoint marker (clamped to the rim when off-map) ───────────
+    if (target) {
+      const pxPerM = (W / 2) / VIEW_HALF;
+      let dx = (target.x - carState.x) * pxPerM, dz = (target.z - carState.z) * pxPerM;
+      // rotate into the car-up frame (same rotation as the tiles)
+      const a = carState.angle - Math.PI;
+      let rx = dx * Math.cos(a) - dz * Math.sin(a);
+      let ry = dx * Math.sin(a) + dz * Math.cos(a);
+      const r = Math.hypot(rx, ry), rmax = W / 2 - 8;
+      if (r > rmax) { rx *= rmax / r; ry *= rmax / r; }
+      ctx.save();
+      ctx.translate(W / 2 + rx, W / 2 + ry);
+      ctx.fillStyle = '#2dffb0'; ctx.strokeStyle = '#003322'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
 
     // ── Circular clip & border ───────────────────────────────────────────────
     ctx.save();

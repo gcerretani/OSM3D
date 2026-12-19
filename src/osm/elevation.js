@@ -1,133 +1,94 @@
 /**
- * Fetch terrain elevation data from the OpenTopoData SRTM API and expose a
- * bilinear-interpolation function usable anywhere in the scene.
+ * High-resolution terrain elevation from Terrarium DEM tiles
+ * (AWS Open Data "Terrain Tiles": SRTM/NED/… fused, ~5–10 m/px at zoom 14–15).
  *
- * Grid: 10×10 = 100 points (matches the 100 locations/request API limit).
- * Centre elevation is subtracted so the scene origin (0, 0) stays near y=0.
+ * The decoded heights are resampled onto a regular grid in local scene metres
+ * and exposed as a bilinear elevFn(x, z). The centre elevation is subtracted so
+ * the scene origin stays near y = 0. Falls back to flat terrain on failure.
  */
+import { TERRARIUM_URL, stitchTiles, lonLatToPixel, bboxAround } from './tiles.js';
+import { createProjection } from './projection.js';
 
-const OPENTOPODATA_URL = 'https://api.opentopodata.org/v1/srtm30m';
-const GRID_N          = 10;
-const CACHE_TTL_MS    = 7 * 24 * 60 * 60 * 1000; // 1 week
+const DEM_ZOOM  = 14;
+const GRID_STEP = 6; // metres between resampled grid points
 
-/**
- * Fetch a 10×10 elevation grid and return an elevFn(sceneX, sceneZ) → metres.
- * On API failure, silently falls back to a flat terrain (elevFn always returns 0).
- *
- * @param {number} lat          Centre latitude (WGS84)
- * @param {number} lng          Centre longitude (WGS84)
- * @param {number} radiusMeters Half-width of the loaded area
- */
+const _cache = new Map(); // in-memory: key → elevFn (tiles are HTTP-cached by the browser)
+
 export async function fetchElevation(lat, lng, radiusMeters) {
-  const latScale = 111319;                                 // metres per degree of latitude
-  const lonScale = 111319 * Math.cos(lat * Math.PI / 180); // metres per degree of longitude
-  const latDelta = radiusMeters / latScale;                // degrees of latitude for radius
-  const lonDelta = radiusMeters / lonScale;                // degrees of longitude for radius
+  const half = radiusMeters + 400; // cover the terrain skirt too
+  const key  = `${lat.toFixed(4)},${lng.toFixed(4)},${half}`;
+  if (_cache.has(key)) return _cache.get(key);
 
-  // Cache key
-  const key = `osm3d:elev:${(lat).toFixed(3)},${(lng).toFixed(3)},${radiusMeters}`;
-
-  // Try localStorage cache
-  let elevGrid = null;
+  let fn;
   try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const cached = JSON.parse(raw);
-      if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
-        elevGrid = cached.grid;
-      } else {
-        localStorage.removeItem(key);
-      }
-    }
-  } catch { /* corrupt cache – ignore */ }
-
-  if (!elevGrid) {
-    elevGrid = await _fetchFromAPI(lat, lng, latDelta, lonDelta);
-
-    // Subtract centre elevation so scene y=0 ≈ ground level at start
-    const ci = Math.floor(GRID_N / 2);
-    const centerElev = elevGrid[ci][ci];
-    for (let gi = 0; gi < GRID_N; gi++)
-      for (let gj = 0; gj < GRID_N; gj++)
-        elevGrid[gi][gj] -= centerElev;
-
-    try {
-      localStorage.setItem(key, JSON.stringify({ grid: elevGrid, timestamp: Date.now() }));
-    } catch { /* quota – ignore */ }
-  }
-
-  const radiusX = lonDelta * lonScale; // metres east-west
-  const radiusZ = latDelta * latScale; // metres north-south (= radiusMeters)
-
-  return _makeElevFn(elevGrid, radiusX, radiusZ);
-}
-
-// ── Internal ──────────────────────────────────────────────────────────────────
-
-async function _fetchFromAPI(lat, lng, latDelta, lonDelta) {
-  // Build flat list of (gi, gj) → lat/lon points
-  const points = [];
-  for (let gi = 0; gi < GRID_N; gi++) {
-    for (let gj = 0; gj < GRID_N; gj++) {
-      // gi=0 → north (+latDelta), gi=9 → south (-latDelta)
-      const pLat = lat + latDelta - gi * (2 * latDelta / (GRID_N - 1));
-      // gj=0 → west (-lonDelta), gj=9 → east (+lonDelta)
-      const pLon = lng - lonDelta + gj * (2 * lonDelta / (GRID_N - 1));
-      points.push({ gi, gj, lat: pLat, lon: pLon });
-    }
-  }
-
-  const locations = points.map(p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`).join('|');
-
-  try {
-    const res = await fetch(`${OPENTOPODATA_URL}?locations=${locations}`, {
-      signal: AbortSignal.timeout(10000), // 10 s timeout
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.status !== 'OK' || !Array.isArray(json.results)) throw new Error('Bad response');
-
-    const grid = Array.from({ length: GRID_N }, () => new Array(GRID_N).fill(0));
-    for (let i = 0; i < points.length; i++) {
-      const { gi, gj } = points[i];
-      grid[gi][gj] = json.results[i]?.elevation ?? 0;
-    }
-    return grid;
+    fn = await _build(lat, lng, half);
   } catch (err) {
-    console.warn('[elevation] Fetch failed, using flat terrain:', err.message);
-    return Array.from({ length: GRID_N }, () => new Array(GRID_N).fill(0));
+    console.warn('[elevation] DEM unavailable, using flat terrain:', err.message);
+    fn = flatElevation();
   }
+  _cache.set(key, fn);
+  return fn;
 }
 
-/**
- * Create a bilinear-interpolation closure over the elevation grid.
- *
- * Grid layout:
- *   gi = row: 0 = north edge (scene z = -radiusZ), GRID_N-1 = south edge (scene z = +radiusZ)
- *   gj = col: 0 = west  edge (scene x = -radiusX), GRID_N-1 = east  edge (scene x = +radiusX)
- */
-function _makeElevFn(grid, radiusX, radiusZ) {
-  const last = GRID_N - 1;
+export function flatElevation() {
+  const f = () => 0;
+  f.flat = true;
+  return f;
+}
 
-  return function elevFn(x, z) {
-    // Normalised grid coordinates [0, last]
-    const gj = (x / radiusX + 1) * 0.5 * last; // west→east  = -radiusX→+radiusX
-    const gi = (z / radiusZ + 1) * 0.5 * last; // north→south = -radiusZ→+radiusZ
+async function _build(lat, lng, half) {
+  const bbox = bboxAround(lat, lng, half);
+  const st   = await stitchTiles(TERRARIUM_URL, bbox, DEM_ZOOM, { timeoutMs: 15000 });
+  const img  = st.ctx.getImageData(0, 0, st.width, st.height).data;
 
-    // Clamp to valid bilinear quad
-    const gi0 = Math.max(0, Math.min(last - 1, Math.floor(gi)));
-    const gj0 = Math.max(0, Math.min(last - 1, Math.floor(gj)));
-    const gi1 = gi0 + 1;
-    const gj1 = gj0 + 1;
-
-    const ti = gi - gi0; // fraction [0,1] along row
-    const tj = gj - gj0; // fraction [0,1] along col
-
-    return (
-      grid[gi0][gj0] * (1 - ti) * (1 - tj) +
-      grid[gi0][gj1] * (1 - ti) *      tj  +
-      grid[gi1][gj0] *      ti  * (1 - tj) +
-      grid[gi1][gj1] *      ti  *      tj
-    );
+  const decode = (px, py) => {
+    const x = Math.max(0, Math.min(st.width - 1, px | 0));
+    const y = Math.max(0, Math.min(st.height - 1, py | 0));
+    const i = (y * st.width + x) * 4;
+    return img[i] * 256 + img[i + 1] + img[i + 2] / 256 - 32768;
   };
+  // Bilinear sample in global pixel space
+  const sample = (gx, gy) => {
+    const x = gx - st.originPx - 0.5, y = gy - st.originPy - 0.5;
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    return decode(x0, y0) * (1 - fx) * (1 - fy) + decode(x0 + 1, y0) * fx * (1 - fy)
+         + decode(x0, y0 + 1) * (1 - fx) * fy + decode(x0 + 1, y0 + 1) * fx * fy;
+  };
+
+  const proj = createProjection(lat, lng);
+  const N    = Math.ceil((2 * half) / GRID_STEP) + 1;
+  const grid = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) {
+    const z = -half + j * GRID_STEP;
+    for (let i = 0; i < N; i++) {
+      const x = -half + i * GRID_STEP;
+      const { lat: la, lon: lo } = proj.unproject(x, z);
+      const p = lonLatToPixel(la, lo, DEM_ZOOM);
+      grid[j * N + i] = sample(p.px, p.py);
+    }
+  }
+  // Light 3×3 smoothing: DEM tiles are 8-bit-ish noisy at this zoom
+  const sm = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let s = 0, c = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ii = i + di, jj = j + dj;
+      if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+      s += grid[jj * N + ii]; c++;
+    }
+    sm[j * N + i] = s / c;
+  }
+  const c0 = sm[((N / 2) | 0) * N + ((N / 2) | 0)];
+  for (let k = 0; k < sm.length; k++) sm[k] -= c0;
+
+  const fn = (x, z) => {
+    const gx = Math.max(0, Math.min(N - 1.001, (x + half) / GRID_STEP));
+    const gz = Math.max(0, Math.min(N - 1.001, (z + half) / GRID_STEP));
+    const i0 = gx | 0, j0 = gz | 0, fx = gx - i0, fz = gz - j0;
+    const a = sm[j0 * N + i0], b = sm[j0 * N + i0 + 1];
+    const c = sm[(j0 + 1) * N + i0], d = sm[(j0 + 1) * N + i0 + 1];
+    return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
+  };
+  fn.absoluteOffset = c0;
+  return fn;
 }

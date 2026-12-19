@@ -37,7 +37,7 @@ export function buildBarrierMesh(barriers, proj, elevFn = null) {
     geos.forEach(g => g.dispose());
 
     const spec = BARRIER_SPECS[type];
-    const mat  = new THREE.MeshLambertMaterial({
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9,
       color: spec.color,
       side:  THREE.DoubleSide,
     });

@@ -47,7 +47,7 @@ export function buildBridgeMesh(roads, proj, elevFn = null) {
   if (deckGeos.length > 0) {
     const merged = mergeGeometries(deckGeos, false);
     deckGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({ color: BRIDGE_DECK_COLOR });
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9, color: BRIDGE_DECK_COLOR });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -59,7 +59,7 @@ export function buildBridgeMesh(roads, proj, elevFn = null) {
 // ── Pillar generation ─────────────────────────────────────────────────────────
 
 function _addPillars(group, pts, lift, elevFn) {
-  const pillarMat = new THREE.MeshLambertMaterial({ color: BRIDGE_PILLAR_COLOR });
+  const pillarMat = new THREE.MeshStandardMaterial({ roughness: 0.9, color: BRIDGE_PILLAR_COLOR });
   let accum = BRIDGE_PILLAR_SPACING * 0.5; // offset first pillar from start
 
   for (let i = 0; i < pts.length - 1; i++) {
