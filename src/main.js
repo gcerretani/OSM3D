@@ -26,6 +26,7 @@ import { Traffic }           from './traffic.js';
 import { Minimap }           from './minimap.js';
 import { DayNightCycle }     from './daynight.js';
 import { Weather }           from './weather.js';
+import { SkidMarks, TyreSmoke } from './effects.js';
 import { PostFX, defaultQuality, QUALITY_ORDER, isTouchDevice } from './postfx.js';
 import { CarAudio }          from './audio.js';
 import { Mission }           from './mission.js';
@@ -51,6 +52,9 @@ const mission  = new Mission(scene, {
 });
 
 scene.add(carMesh.group, traffic.mesh);
+const skids = new SkidMarks();
+const smoke = new TyreSmoke();
+scene.add(skids.mesh, smoke.points);
 
 const settings = loadSettings();
 
@@ -130,6 +134,9 @@ window.addEventListener('orientationchange', () => { setTimeout(fitViewport, 250
 setInterval(fitViewport, 500);
 fitViewport();
 
+camera.attachInput(renderer.domElement);
+camera.roadPoint = (x, z) => nearestRoadPoint(x, z);
+
 // ── Zoom: wheel, pinch, buttons ───────────────────────────────────────────────
 renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); camera.adjustZoom(e.deltaY * 0.0012); }, { passive: false });
 let pinch0 = 0, zoom0 = 1;
@@ -194,6 +201,7 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
 
   car.elevFn = elevFn;
   car.grid = new CollisionGrid(buildCollidables(d.buildings, d.barriers, proj));
+  camera.grid = car.grid;
   roadSegs = buildRoadSegments(d.roads, proj);
   daynight.setLocation(lat, lng);
   if (minimap) minimap.setCenter(lat, lng, LOAD_RADIUS_METERS);
@@ -201,9 +209,12 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   if (preserveCar) {
     car.x -= savedCarX; car.z -= savedCarZ;
     camera.shiftOrigin(savedCarX, savedCarZ);
+    skids.shiftOrigin(savedCarX, savedCarZ);
+    smoke.shiftOrigin(savedCarX, savedCarZ);
   } else {
     const start = findStartPosition(d.roads, proj);
     car.reset(start.x, start.z, start.angle);
+    skids.clear();
     mission.stop();
   }
   traffic.load(d.roads, proj, elevFn, car.x, car.z);
@@ -306,7 +317,21 @@ bindSetting(['setting-max-speed', 'side-max-speed'], 'maxSpeed', (v) => {
   ['setting-max-speed-val', 'side-max-speed-val'].forEach(id => { if ($(id)) $(id).textContent = `${v} km/h`; });
 });
 bindSetting(['setting-collisions', 'side-collisions'], 'collisions', (v) => { car.noClip = !v; }, checkbox);
-bindSetting(['setting-esc', 'side-esc'], 'esc', (v) => { car.esc = v; }, checkbox);
+const setSteerMode = bindSetting(['side-steer'], 'steerMode', async (v) => {
+  controls.steerMode = v;
+  document.documentElement.classList.toggle('steer-buttons', v === 'buttons');
+  document.documentElement.classList.toggle('steer-tilt', v === 'tilt');
+  if (v === 'tilt') {
+    // iOS grants motion access only inside a user gesture: wait for the first touch
+    if (navigator.userActivation && !navigator.userActivation.isActive) {
+      await new Promise(r => window.addEventListener('pointerdown', r, { once: true }));
+    }
+    const ok = await controls.enableTilt(true);
+    if (!ok) setTimeout(() => { ui.showError('Sensore di movimento non disponibile: uso il trascinamento'); setSteerMode('drag'); }, 0);
+    else setTimeout(() => ui.showInfo('Tieni il telefono dritto: quella è la posizione neutra', 2500), 0);
+  } else controls.enableTilt(false);
+}, { event: 'change' });
+bindSetting(['setting-assist', 'side-assist'], 'assist', (v) => { car.assist = v; }, { event: 'change' });
 bindSetting(['setting-satellite', 'side-satellite'], 'satellite', (v) => {
   if (v && !imagery && worldGroup) requestImagery();
   applySatellite();
@@ -345,7 +370,7 @@ function toggleFly() {
   $('side-fly-btn')?.classList.toggle('active', car.flying);
   $('fly-touch-cluster')?.classList.toggle('visible', car.flying);
 }
-function cycleCamera() { ui.showInfo(`Camera: ${camera.cycleMode()}`, 1200); }
+function cycleCamera() { ui.showInfo(`Visuale: ${camera.cycleMode()}`, 1200); }
 function resetToRoad() {
   const p = nearestRoadPoint(car.x, car.z);
   if (p) { car.reset(p.x, p.z, p.angle); ui.showInfo('Auto riposizionata sulla strada', 1500); }
@@ -419,9 +444,11 @@ function animate() {
   const night = daynight.nightFactor;
 
   carMesh.sync(s, elevFn, { night, dt });
-  carMesh.group.visible = !camera.isInterior || camera.modeName !== 'Bumper';
+  carMesh.group.visible = !camera.isInterior || camera.modeName !== 'Paraurti';
   camera.update(s, dt, elevFn);
   traffic.update(dt, s, night);
+  skids.update(s, elevFn);
+  smoke.update(s, dt, elevFn, 1 - night * 0.8, renderer.domElement.height * 0.9);
   daynight.update(camera.threeCamera);
   mission.update(dt, s, loadedProj, elevFn, totalTime);
   audio.update(s, dt);
@@ -465,7 +492,7 @@ function animate() {
 animate();
 
 // Debug handle (handy from the devtools console)
-window.__osm3d = { scene, sun, car, daynight, camera, postfx, traffic };
+window.__osm3d = { scene, sun, car, daynight, camera, postfx, traffic, controls };
 
 // ── Seamless streaming: prefetch ahead, reload when far from centre ──────────
 // Reload centres are snapped to a ~220 m grid so the area the car is heading
@@ -503,12 +530,14 @@ function checkWorldBounds() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function loadSettings() {
-  const def = { v: 2, maxSpeed: 198, collisions: true, esc: true, satellite: true, photoreal: false, googleKey: '', quality: defaultQuality(),
+  const def = { v: 2, maxSpeed: 198, collisions: true, assist: 'full', steerMode: 'drag', satellite: true, photoreal: false, googleKey: '', quality: defaultQuality(),
                 hour: 12, realTime: false, weather: 'none' };
   try {
     const saved = JSON.parse(localStorage.getItem('osm3d_settings') || '{}');
     // v1 saved a GPU-heavy default on phones (black screens): reset rendering choices
     if (saved.v !== 2) { delete saved.quality; delete saved.realTime; delete saved.hour; }
+    if (saved.assist === undefined && saved.esc === false) saved.assist = 'sport'; // old ESC checkbox
+    delete saved.esc;
     return { ...def, ...saved, v: 2 };
   } catch { return def; }
 }

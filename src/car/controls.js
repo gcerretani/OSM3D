@@ -21,6 +21,9 @@ export class Controls {
     this._touch = { forward: false, backward: false, left: false, right: false,
                     flyUp: false, flyDown: false, handbrake: false };
     this._kbSteer = 0;
+    this.steerMode = 'drag';   // touch steering: 'drag' pad | 'tilt' | 'buttons'
+    this._pad = { id: null, x0: 0, value: 0 };
+    this._tilt = { neutral: null, value: 0, on: false };
     this._kbThrottle = 0;
     this._kbBrake = 0;
     this.gamepadConnected = false;
@@ -59,7 +62,76 @@ export class Controls {
       const btn = document.getElementById(id);
       if (btn) this._bindTouchBtn(btn, action);
     }
+    this._setupSteerPad();
   }
+
+  /**
+   * Analog steering pad: put a finger anywhere on it and slide sideways.
+   * Steering is proportional to the distance from where the finger landed
+   * (floating centre), so it works without looking at the screen.
+   */
+  _setupSteerPad() {
+    const pad = document.getElementById('steer-pad');
+    const knob = document.getElementById('steer-knob');
+    if (!pad) return;
+    const RANGE = 60; // px for full lock
+    const show = (v) => {
+      if (knob) knob.style.transform = `translateX(${(-v * RANGE).toFixed(1)}px)`;
+      pad.classList.toggle('active', this._pad.id !== null);
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pad.setPointerCapture(e.pointerId);
+      this._pad.id = e.pointerId; this._pad.x0 = e.clientX; this._pad.value = 0;
+      show(0);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this._pad.id) return;
+      let dx = e.clientX - this._pad.x0;
+      // Let the centre follow if the finger goes past full lock (no dead travel back)
+      if (Math.abs(dx) > RANGE) { this._pad.x0 += dx - Math.sign(dx) * RANGE; dx = Math.sign(dx) * RANGE; }
+      const v = dx / RANGE;
+      this._pad.value = -Math.sign(v) * Math.pow(Math.abs(v), 1.3); // + = left
+      show(this._pad.value);
+    });
+    const end = (e) => {
+      if (e.pointerId !== this._pad.id) return;
+      this._pad.id = null; this._pad.value = 0; show(0);
+    };
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+  }
+
+  /** Tilt steering (turn the phone like a wheel). Needs a user gesture on iOS. */
+  async enableTilt(on) {
+    this._tilt.on = false; this._tilt.neutral = null; this._tilt.value = 0;
+    if (!on) return true;
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) {
+        if (await DeviceMotionEvent.requestPermission() !== 'granted') return false;
+      }
+    } catch { return false; }
+    if (!this._tiltBound) {
+      this._tiltBound = true;
+      window.addEventListener('devicemotion', (e) => {
+        const g = e.accelerationIncludingGravity;
+        if (!this._tilt.on || !g || g.x === null) return;
+        // Angle of gravity in the screen plane; relative to the calibrated
+        // neutral it is the wheel angle (independent of platform sign conventions)
+        const a = Math.atan2(g.x, g.y);
+        if (this._tilt.neutral === null) this._tilt.neutral = a;
+        const d = Math.atan2(Math.sin(a - this._tilt.neutral), Math.cos(a - this._tilt.neutral));
+        const MAX = 0.55; // ~32° of tilt for full lock
+        const v = Math.max(-1, Math.min(1, d / MAX));
+        this._tilt.value = Math.abs(v) < 0.04 ? 0 : v;
+      });
+      window.addEventListener('orientationchange', () => { this._tilt.neutral = null; });
+    }
+    this._tilt.on = true;
+    return true;
+  }
+
+  recenterTilt() { this._tilt.neutral = null; }
 
   _bindTouchBtn(btn, action) {
     const active = new Set();
@@ -86,7 +158,8 @@ export class Controls {
       const rt = p.buttons[7]?.value ?? 0;
       const lt = p.buttons[6]?.value ?? 0;
       return {
-        steer:     -dz(p.axes[0] ?? 0),
+        // Progressive curve: fine control around the centre, full lock at the edge
+        steer:     -Math.sign(p.axes[0] ?? 0) * Math.pow(Math.abs(dz(p.axes[0] ?? 0)), 1.6),
         throttle:  Math.max(rt, p.buttons[0]?.pressed ? 1 : 0),
         brake:     Math.max(lt, p.buttons[1]?.pressed ? 1 : 0),
         handbrake: !!(p.buttons[2]?.pressed || p.buttons[5]?.pressed),
@@ -118,6 +191,8 @@ export class Controls {
 
     const s = this.state;
     s.steer     = this._kbSteer;
+    if (this._pad.id !== null && this.steerMode === 'drag') s.steer = this._pad.value;
+    else if (this._tilt.on && this.steerMode === 'tilt') s.steer = this._tilt.value;
     s.throttle  = this._kbThrottle;
     s.brake     = this._kbBrake;
     s.handbrake = (!this.flying && space) || t.handbrake;

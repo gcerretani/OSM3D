@@ -64,13 +64,15 @@ npm run preview # serve the built app locally
 | `W` / `↑` · `S` / `↓` | Throttle · Brake / reverse |
 | `A` / `←` · `D` / `→` | Steer |
 | `Space` | Handbrake (climb in fly mode) |
-| `C` | Cycle camera (chase, far, hood, bumper, drone) |
+| `C` | Cycle camera (chase, far, hood, bumper, TV trackside, drone) |
+| `B` (hold) · mouse/touch drag | Look back · orbit the camera |
 | `R` | Put the car back on the nearest road |
 | `T` | Start / cancel a checkpoint race |
 | `N` | Jump to the next time of day |
 | `F` | Fly mode |
 | `M` | Mute / unmute |
 | Gamepad | Left stick steer, RT/LT throttle/brake, X/RB handbrake |
+| Touch | Analog steering pad (drag), tilt steering or buttons — menu → Sterzo; assists (full / sport / off) in the menu |
 | Scroll / pinch / `+` `−` | Zoom |
 | ⊕ button or "La mia posizione" in search | Load the area at your GPS position |
 
