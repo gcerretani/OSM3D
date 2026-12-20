@@ -30,12 +30,14 @@ src/
   mission.js       ← checkpoint race on the real road network + drift scoring
   traffic.js       ← AI cars on a directed road graph (lanes, oneway, IDM car-following)
   minimap.js       ← OSM raster minimap, car-up, checkpoint marker
+  photoreal.js     ← optional Google Photorealistic 3D Tiles (user key), lazy-loaded; hides procedural world
   weather.js       ← rain/snow particles
   constants.js     ← ALL magic numbers live here (physics, road widths, colours, endpoints)
   physics/
     collisionGrid.js ← spatial hash of wall segments for car collisions
   osm/
-    fetcher.js     ← Overpass: hedged requests over mirrors, retry rounds, IndexedDB 7-day cache
+    fetcher.js     ← cache (IndexedDB 7 days) → OpenFreeMap vector tiles → Overpass fallback (hedged mirrors)
+    vectorTiles.js ← MVT z14 → Overpass-shaped JSON (tile clipping, border welding, T-junction snapping)
     parser.js      ← OSM JSON → {roads[], buildings[], …} with full tag extraction
     projection.js  ← WGS84 → local XZ metres; createProjection(lat, lng)
     tiles.js       ← slippy-tile math + stitching (DEM and imagery)
@@ -68,6 +70,8 @@ src/
 - **Merge geometries**: roads and buildings each merge into ONE `BufferGeometry` to minimise draw calls. Do not add per-object `Mesh` for static world geometry.
 - **dt cap**: render loop caps `dt = Math.min(rawDt, 0.05)` to prevent physics explosion after tab switch.
 - **Mobile**: touch devices default to the `low` preset (no EffectComposer: HalfFloat/MSAA targets go black on some mobile GPUs). Never call `renderer.setSize(w, h)` without `false`: CSS stretches the canvas over the viewport, and `fitViewport()` in main.js resizes the buffer (also polled, since mobile resize events arrive late). `html.touch` / `html.compact` classes (set inline in index.html) drive the mobile layout; settings live in the drawer `#side-menu`.
+- **Vector tiles**: everything is computed on the global z14 integer grid so neighbouring tiles agree; roads are clipped per tile and welded at borders. Junction vertices can be lost by tile simplification, so dangling road ends within 2.5 m of another road (same `layer`) are snapped into it — keep this or the traffic graph falls apart.
+- **Photoreal**: ReorientationPlugin gives X=west/Z=north, so `root.rotation.y = π` maps to the game frame. Vertical offset is calibrated by raycasting the tiles under the car (DEM is orthometric, tiles are ellipsoidal). Physics/traffic keep using OSM + DEM. Draco decoder is served from `public/draco/`.
 - **Settings**: stored in localStorage with a version (`v: 2`); bump it and migrate when a default must override old saves.
 - **Diagnostics**: menu → "Diagnostica grafica" shows GPU, preset, buffer size, shader errors and fallbacks (copied to clipboard) — ask users for it when they report rendering problems.
 - **Shadow target**: `followShadow()` moves sun + target with the car every frame (±140 m frustum, texel-snapped). The sun *direction* lives in `sun.userData.dir` (set by DayNightCycle).
@@ -90,7 +94,9 @@ All camera logic is in `src/camera.js`. The `zoomFactor` scales both `CAMERA_DIS
 
 | API | Usage | Auth |
 |---|---|---|
-| Overpass API (3 mirrors, see `OVERPASS_URLS`) | OSM roads, buildings, … | None (POST, rate-limited) |
+| OpenFreeMap vector tiles (`VECTOR_TILEJSON_URL`) | Primary OSM source (roads, buildings, water, landuse) | None, CDN |
+| Overpass API (3 mirrors, see `OVERPASS_URLS`) | Fallback; richer data (trees, traffic lights, walls) | None (POST, rate-limited) |
+| Google Map Tiles API (3D Tiles) | Optional photorealistic city | User's own API key (settings); attribution shown on screen |
 | Photon (komoot) | Search autocomplete, reverse geocode | None |
 | Nominatim | Search fallback | None — **never send custom headers** (CORS preflight fails) |
 | AWS Terrain Tiles (Terrarium) | Elevation (DEM) | None, CORS ok |

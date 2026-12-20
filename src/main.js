@@ -151,9 +151,10 @@ let totalTime = 0;
 
 async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCarZ = 0 } = {}) {
   const token = ++loadToken;
+  const tLoad = performance.now();
   const [rawData, newElevFn] = await Promise.all([
-    fetchOSMData(lat, lng, LOAD_RADIUS_METERS),
-    fetchElevation(lat, lng, LOAD_RADIUS_METERS),
+    fetchOSMData(lat, lng, LOAD_RADIUS_METERS).finally(() => diag(`osm ${((performance.now() - tLoad) / 1000).toFixed(1)}s`)),
+    fetchElevation(lat, lng, LOAD_RADIUS_METERS).finally(() => diag(`dem ${((performance.now() - tLoad) / 1000).toFixed(1)}s`)),
   ]);
   if (token !== loadToken) return; // a newer request superseded this one
 
@@ -188,6 +189,9 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   scene.add(terrainMesh, worldGroup);
   if (seaMesh) scene.add(seaMesh);
 
+  if (photoreal) photoreal.setOrigin(lat, lng, elevFn.absoluteOffset ?? 0);
+  applyPhotorealVisibility();
+
   car.elevFn = elevFn;
   car.grid = new CollisionGrid(buildCollidables(d.buildings, d.barriers, proj));
   roadSegs = buildRoadSegments(d.roads, proj);
@@ -206,8 +210,9 @@ async function loadArea(lat, lng, { preserveCar = false, savedCarX = 0, savedCar
   carMesh.sync(car.state, elevFn);
   camera.update(car.state, 0, elevFn);
 
+  diag(`area pronta ${((performance.now() - tLoad) / 1000).toFixed(1)}s (${rawData.source ?? 'overpass'}, ${d.buildings.length} edifici)`);
   // Aerial imagery streams in afterwards; the world is already drivable.
-  if (settings.satellite) requestImagery(token);
+  if (settings.satellite && !photoreal) requestImagery(token);
 }
 
 async function requestImagery(token = loadToken) {
@@ -220,6 +225,47 @@ async function requestImagery(token = loadToken) {
   } catch (err) {
     console.warn('[imagery]', err.message);
   }
+}
+
+// ── Photorealistic city (Google 3D Tiles, optional) ─────────────────────────
+let photoreal = null;
+function applyPhotorealVisibility() {
+  const on = !!photoreal && !photoreal.failed;
+  if (worldGroup) worldGroup.visible = !on;
+  if (terrainMesh) terrainMesh.visible = !on;
+  if (seaMesh) seaMesh.visible = !on;
+  $('photoreal-attrib')?.classList.toggle('visible', on);
+}
+let photorealReq = 0;
+async function setPhotoreal(on) {
+  const req = ++photorealReq;
+  if (photoreal) { photoreal.dispose(); photoreal = null; }
+  if (on) {
+    const key = (settings.googleKey || '').trim();
+    if (!key) {
+      setTimeout(() => ui.showError('Inserisci la tua chiave API Google (Map Tiles API) nel menu'), 0);
+    } else {
+      let PhotorealCity;
+      try { ({ PhotorealCity } = await import('./photoreal.js')); }  // loaded only when used
+      catch (e) { diag('photoreal import: ' + e.message); return; }
+      if (req !== photorealReq) return; // toggled again meanwhile
+      photoreal = new PhotorealCity(renderer, camera.threeCamera, key, {
+        mobile: isTouchDevice(),
+        onError: (msg) => {
+          diag('photoreal: ' + msg);
+          ui.showError('Città 3D Google non disponibile: chiave non valida o Map Tiles API non abilitata');
+          applyPhotorealVisibility();
+        },
+      });
+      scene.add(photoreal.root);
+      if (loadedProj && elevFn) {
+        const c = loadedProj.unproject(0, 0);
+        photoreal.setOrigin(c.lat, c.lon, elevFn.absoluteOffset ?? 0);
+      }
+    }
+  }
+  applyPhotorealVisibility();
+  if (!photoreal && settings.satellite && !imagery && worldGroup) requestImagery();
 }
 
 function applySatellite() {
@@ -265,6 +311,11 @@ bindSetting(['setting-satellite', 'side-satellite'], 'satellite', (v) => {
   if (v && !imagery && worldGroup) requestImagery();
   applySatellite();
 }, checkbox);
+bindSetting(['setting-google-key', 'side-google-key'], 'googleKey', () => {}, { event: 'change' });
+bindSetting(['setting-photoreal', 'side-photoreal'], 'photoreal', (v) => setPhotoreal(v), checkbox);
+['setting-google-key', 'side-google-key'].forEach(id => $(id)?.addEventListener('change', () => {
+  if (settings.photoreal) setPhotoreal(true); // new key: reconnect
+}));
 bindSetting(['setting-quality', 'side-quality'], 'quality', (v) => { if (postfx.preset !== v) postfx.setQuality(v); }, { event: 'change' });
 
 const fmtHour = (h) => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
@@ -386,6 +437,11 @@ function animate() {
 
   ui.updateHUD(s);
   checkWorldBounds();
+  if (photoreal && !photoreal.failed) {
+    photoreal.setBrightness(1 - night * 0.75);
+    photoreal.update(dt, s, elevFn);
+    if ((totalTime % 1) < dt) $('photoreal-attrib').textContent = 'Google · ' + photoreal.attributions();
+  }
   postfx.render(night, true);
 
   // Adaptive quality: drop one preset if the frame rate stays low
@@ -447,7 +503,7 @@ function checkWorldBounds() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function loadSettings() {
-  const def = { v: 2, maxSpeed: 198, collisions: true, esc: true, satellite: true, quality: defaultQuality(),
+  const def = { v: 2, maxSpeed: 198, collisions: true, esc: true, satellite: true, photoreal: false, googleKey: '', quality: defaultQuality(),
                 hour: 12, realTime: false, weather: 'none' };
   try {
     const saved = JSON.parse(localStorage.getItem('osm3d_settings') || '{}');

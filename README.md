@@ -30,7 +30,8 @@ A browser-based 3D driving simulator that renders real-world city geometry from 
 |---|---|
 | 3D rendering | [Three.js](https://threejs.org/) r167 (WebGL 2) |
 | Build / dev server | [Vite](https://vitejs.dev/) 5 |
-| OSM data | [Overpass API](https://overpass-api.de/) |
+| OSM data | [OpenFreeMap](https://openfreemap.org/) vector tiles, [Overpass API](https://overpass-api.de/) fallback |
+| Photorealistic city (optional) | [Google Photorealistic 3D Tiles](https://developers.google.com/maps/documentation/tile/3d-tiles) via [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) — needs your own API key |
 | Geocoding | [Nominatim](https://nominatim.org/) |
 | Language | Vanilla JavaScript (ES modules) |
 
@@ -98,7 +99,8 @@ OSM3D/
 │   ├── ui.js               # Search bar, GPS button, HUD, toasts
 │   ├── constants.js        # All tunable constants (physics, widths, colours)
 │   ├── osm/
-│   │   ├── fetcher.js      # Overpass API fetch + localStorage cache
+│   │   ├── fetcher.js      # cache → vector tiles → Overpass fallback
+│   │   ├── vectorTiles.js  # OpenFreeMap MVT → OSM-shaped JSON
 │   │   ├── parser.js       # OSM JSON → roads / buildings data model
 │   │   └── projection.js   # WGS84 → local XZ metres (equirectangular)
 │   ├── geometry/
@@ -132,7 +134,7 @@ z = −(lat − lat₀) × R × π/180
 ### Data Pipeline
 
 ```
-Overpass (hedged mirrors, IndexedDB cache)  →  OSM JSON  →  parser.js  →  roads[] + buildings[]
+Vector tiles / Overpass (IndexedDB cache)  →  OSM JSON  →  parser.js  →  roads[] + buildings[]
                                                ↓              ↓
                                           roads.js      buildings.js
                                                ↓              ↓
@@ -171,3 +173,7 @@ This project is licensed under the **GNU General Public License v3.0**.
 See [LICENSE](LICENSE) for the full text.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under [ODbL](https://opendatacommons.org/licenses/odbl/).
+
+## Photorealistic city (optional)
+
+Menu → *Città 3D reale* + *Chiave Google*. Create a key in Google Cloud Console with the **Map Tiles API** enabled (billing account required; Google grants a monthly free quota). The key is stored only in your browser's localStorage. Driving physics and traffic still use OpenStreetMap data.
