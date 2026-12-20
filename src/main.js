@@ -26,7 +26,7 @@ import { Traffic }           from './traffic.js';
 import { Minimap }           from './minimap.js';
 import { DayNightCycle }     from './daynight.js';
 import { Weather }           from './weather.js';
-import { PostFX, defaultQuality } from './postfx.js';
+import { PostFX, defaultQuality, QUALITY_ORDER, isTouchDevice } from './postfx.js';
 import { CarAudio }          from './audio.js';
 import { Mission }           from './mission.js';
 import {
@@ -53,6 +53,56 @@ const mission  = new Mission(scene, {
 scene.add(carMesh.group, traffic.mesh);
 
 const settings = loadSettings();
+
+// ── Diagnostics: what the GPU did, so a black screen on a phone can be reported ──
+const diagLog = [];
+const diag = (msg) => { diagLog.push(`${(performance.now() / 1000).toFixed(1)}s ${msg}`); if (diagLog.length > 30) diagLog.shift(); };
+renderer.debug.onShaderError = (gl, program, vs, fs) => {
+  const info = (gl.getProgramInfoLog(program) || '') + (gl.getShaderInfoLog(vs) || '') + (gl.getShaderInfoLog(fs) || '');
+  diag('shader: ' + info.trim().slice(0, 300));
+  console.error('Shader error', info);
+};
+window.addEventListener('error', (e) => diag('js: ' + e.message));
+window.addEventListener('unhandledrejection', (e) => diag('promise: ' + (e.reason?.message ?? e.reason)));
+function diagnosticsText() {
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const ri = renderer.info.render;
+  return [
+    `GPU: ${gpu}`,
+    `Browser: ${navigator.userAgent}`,
+    `Schermo: ${innerWidth}×${innerHeight} @${devicePixelRatio} · buffer ${renderer.domElement.width}×${renderer.domElement.height}`,
+    `Qualità: ${postfx.preset} · half-float ${postfx.halfFloatOK} · ombre ${renderer.shadowMap.enabled} · cielo ${daynight.sky.visible}`,
+    `Frame: ${ri.calls} draw call, ${ri.triangles} triangoli · contesto ${gl.isContextLost() ? 'PERSO' : 'ok'}`,
+    `Mondo: ${worldGroup?.children.length ?? 0} gruppi · auto (${car.x.toFixed(0)}, ${car.z.toFixed(0)})`,
+    'Eventi:', ...(diagLog.length ? diagLog : ['(nessuno)']),
+  ].join('\n');
+}
+$('side-diag-btn')?.addEventListener('click', () => {
+  const box = $('diag-box');
+  box.hidden = !box.hidden;
+  if (!box.hidden) {
+    box.textContent = diagnosticsText();
+    navigator.clipboard?.writeText(box.textContent).then(() => ui.showInfo('Diagnostica copiata negli appunti', 2500), () => {});
+  }
+});
+
+postfx.onFallback = (reason) => {
+  diag('fallback: ' + reason);
+  settings.quality = postfx.preset; saveSettings();
+  ['setting-quality', 'side-quality'].forEach(id => { if ($(id)) $(id).value = postfx.preset; });
+  setTimeout(() => ui.showInfo(`Grafica in modalità compatibile (${reason})`, 4000)); // ui may not exist yet
+};
+postfx.onSafeMode = () => {
+  diag('safe mode');
+  // Still black with the simplest pipeline: drop the features most likely to break on this GPU
+  renderer.shadowMap.enabled = false;
+  daynight.sky.visible = false;
+  daynight.stars.visible = false;
+  scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.needsUpdate = true; }); });
+  setTimeout(() => ui.showInfo("Modalità sicura: ombre e cielo disattivati", 4000));
+};
 postfx.setQuality(settings.quality);
 
 let terrainMesh = createTerrain();
@@ -61,12 +111,24 @@ scene.add(terrainMesh);
 
 const minimap = $('minimap-canvas') ? new Minimap($('minimap-canvas')) : null;
 
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.threeCamera.aspect = window.innerWidth / window.innerHeight;
+// Keep the drawing buffer matched to the viewport. Mobile browsers report the
+// new size late after a rotation or when the URL bar slides, so besides the
+// events the render loop re-checks the size twice a second.
+let viewW = 0, viewH = 0;
+function fitViewport() {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (w === viewW && h === viewH) return;
+  viewW = w; viewH = h;
+  renderer.setSize(w, h, false);
+  camera.threeCamera.aspect = w / h;
   camera.threeCamera.updateProjectionMatrix();
-  postfx.setSize(window.innerWidth, window.innerHeight);
-});
+  postfx.setSize(w, h);
+}
+window.addEventListener('resize', fitViewport);
+window.visualViewport?.addEventListener('resize', fitViewport);
+window.addEventListener('orientationchange', () => { setTimeout(fitViewport, 250); setTimeout(fitViewport, 800); });
+setInterval(fitViewport, 500);
+fitViewport();
 
 // ── Zoom: wheel, pinch, buttons ───────────────────────────────────────────────
 renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); camera.adjustZoom(e.deltaY * 0.0012); }, { passive: false });
@@ -275,14 +337,18 @@ window.addEventListener('keydown', (e) => {
 {
   const last = JSON.parse(localStorage.getItem('osm3d_last') || 'null');
   const lat = last?.lat ?? DEFAULT_LAT, lng = last?.lng ?? DEFAULT_LNG;
-  isLoading = true;
-  ui.showLoading('Caricamento dati OSM…');
-  loadArea(lat, lng)
-    .catch((err) => {
-      console.error('Failed to load area:', err);
-      ui.showError('Impossibile caricare la zona. Cerca una città o usa il GPS.');
-    })
-    .finally(() => { isLoading = false; ui.hideLoading(); });
+  const start = () => {
+    isLoading = true;
+    ui.showLoading('Caricamento della città…');
+    loadArea(lat, lng)
+      .then(() => ui.hideLoading())
+      .catch((err) => {
+        console.error('Failed to load area:', err);
+        ui.showLoadFailed('I server delle mappe OpenStreetMap sono occupati in questo momento. Riprova tra qualche secondo.', start);
+      })
+      .finally(() => { isLoading = false; });
+  };
+  start();
 }
 
 // ── Render loop ───────────────────────────────────────────────────────────────
@@ -320,7 +386,7 @@ function animate() {
 
   ui.updateHUD(s);
   checkWorldBounds();
-  postfx.render(night);
+  postfx.render(night, true);
 
   // Adaptive quality: drop one preset if the frame rate stays low
   // (ignore loading hitches: geometry building blocks the main thread)
@@ -329,10 +395,11 @@ function animate() {
   if (fpsAcc > 5) {
     const fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
     if (fps < 28 && settings.autoQuality !== false) {
-      const order = ['ultra', 'high', 'medium', 'low'];
+      const order = QUALITY_ORDER;
       const i = order.indexOf(postfx.preset);
       if (i >= 0 && i < order.length - 1) {
         postfx.setQuality(order[i + 1]);
+        settings.quality = postfx.preset; saveSettings();
         ['setting-quality', 'side-quality'].forEach(id => { if ($(id)) $(id).value = order[i + 1]; });
         ui.showInfo(`Qualità ridotta a "${order[i + 1]}" (${fps.toFixed(0)} fps)`, 2500);
       }
@@ -380,10 +447,14 @@ function checkWorldBounds() {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function loadSettings() {
-  const def = { maxSpeed: 198, collisions: true, esc: true, satellite: true, quality: defaultQuality(),
+  const def = { v: 2, maxSpeed: 198, collisions: true, esc: true, satellite: true, quality: defaultQuality(),
                 hour: 12, realTime: false, weather: 'none' };
-  try { return { ...def, ...JSON.parse(localStorage.getItem('osm3d_settings') || '{}') }; }
-  catch { return def; }
+  try {
+    const saved = JSON.parse(localStorage.getItem('osm3d_settings') || '{}');
+    // v1 saved a GPU-heavy default on phones (black screens): reset rendering choices
+    if (saved.v !== 2) { delete saved.quality; delete saved.realTime; delete saved.hour; }
+    return { ...def, ...saved, v: 2 };
+  } catch { return def; }
 }
 function saveSettings() { localStorage.setItem('osm3d_settings', JSON.stringify(settings)); }
 

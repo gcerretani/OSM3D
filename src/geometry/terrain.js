@@ -47,7 +47,9 @@ export async function loadImagery(terrain, proj, renderer) {
 
   const tileMetres = 40075016 * Math.cos(lat * Math.PI / 180) / 2 ** 17;
   const tilesAcross = Math.ceil((2 * half) / tileMetres) + 1;
-  const z = tilesAcross <= 13 ? 17 : 16;
+  // Phones: half resolution (¼ of the memory) to stay within mobile GPU limits
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const z = !touch && tilesAcross <= 13 ? 17 : 16;
 
   const st = await stitchTiles(IMAGERY_URL, bbox, z, { timeoutMs: 30000 });
   if (st.failures > 0.3 * (st.width / 256) * (st.height / 256)) throw new Error('too many imagery tiles failed');

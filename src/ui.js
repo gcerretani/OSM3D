@@ -181,8 +181,19 @@ export function initUI(onLoadArea, getBias = () => null) {
   }
 
   // ── Public API ───────────────────────────────────────────────────────────
-  function showLoading(text = 'Caricamento…') { loadingText.textContent = text; loadingEl.classList.add('visible'); }
-  function hideLoading() { loadingEl.classList.remove('visible'); }
+  function showLoading(text = 'Caricamento…') {
+    loadingEl.classList.remove('failed');
+    loadingText.textContent = text; loadingEl.classList.add('visible');
+  }
+  function hideLoading() { if (!loadingEl.classList.contains('failed')) loadingEl.classList.remove('visible'); }
+
+  /** Blocking error with "retry" / "use GPS" instead of an empty world. */
+  function showLoadFailed(text, onRetry) {
+    loadingText.textContent = text;
+    loadingEl.classList.add('visible', 'failed');
+    $('loading-retry').onclick = () => { loadingEl.classList.remove('failed'); onRetry(); };
+    $('loading-gps').onclick = () => { loadingEl.classList.remove('failed', 'visible'); useGPS(); };
+  }
 
   let errorTimer = null;
   function toast(msg, ms = 5000, kind = 'error') {
@@ -195,7 +206,12 @@ export function initUI(onLoadArea, getBias = () => null) {
   const showError = (msg) => toast(msg, 5000, 'error');
   const showInfo  = (msg, ms = 2500) => toast(msg, ms, 'info');
 
-  function setAreaName(text) { areaName.textContent = text; areaName.style.display = 'block'; }
+  let areaTimer = null;
+  function setAreaName(text, ms = 6000) {
+    areaName.textContent = text; areaName.style.display = 'block';
+    clearTimeout(areaTimer);
+    if (ms) areaTimer = setTimeout(() => { areaName.style.display = 'none'; }, ms);
+  }
 
   function updateHUD(s) {
     hudSpeed.textContent = Math.abs(Math.round(Math.hypot(s.speed, s.lateral ?? 0) * 3.6));
@@ -208,5 +224,5 @@ export function initUI(onLoadArea, getBias = () => null) {
     }
   }
 
-  return { updateHUD, showLoading, hideLoading, showError, showInfo, setAreaName, setStatus: setAreaName, useGPS };
+  return { updateHUD, showLoading, hideLoading, showLoadFailed, showError, showInfo, setAreaName, setStatus: (t) => setAreaName(t, 4000), useGPS };
 }

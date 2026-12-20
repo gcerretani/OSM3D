@@ -5,8 +5,23 @@ import * as THREE from 'three';
  * sun position, IBL); values here are only initial.
  */
 export function createScene() {
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  } catch (err) {
+    // Without WebGL2 nothing can be drawn: say so instead of leaving a black page
+    const msg = document.createElement('div');
+    msg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;' +
+      'padding:24px;text-align:center;color:#fff;font:16px system-ui;background:#111;z-index:9999';
+    msg.textContent = 'Il tuo browser non supporta WebGL 2, necessario per il gioco. ' +
+      'Aggiorna il browser (Chrome, Safari 15+ o Firefox) o attiva l\'accelerazione hardware.';
+    document.body.appendChild(msg);
+    throw err;
+  }
+  // CSS (index.html) stretches the canvas over the whole viewport, so the
+  // drawing buffer is sized without touching its style: a stale size after a
+  // rotation or the mobile URL bar moving then never leaves an uncovered strip.
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
