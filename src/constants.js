@@ -1,7 +1,11 @@
 // API endpoints
-export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-export const OVERPASS_FALLBACK_URL = 'https://overpass.kumi.systems/api/interpreter';
+export const OVERPASS_URLS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
 export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+export const PHOTON_URL    = 'https://photon.komoot.io/api/';
 
 // Default location: Pantheon area, Rome, Italy
 export const DEFAULT_LAT = 41.8986;
@@ -34,25 +38,25 @@ export const ROAD_WIDTHS = {
 
 // Road colors by type
 export const ROAD_COLORS = {
-  motorway:         0x556677,
-  motorway_link:    0x4a5a6a,
-  trunk:            0x556677,
-  trunk_link:       0x4a5a6a,
-  primary:          0x4a5a6a,
-  primary_link:     0x454560,
-  secondary:        0x444455,
-  secondary_link:   0x404050,
-  tertiary:         0x3d3d4d,
-  tertiary_link:    0x3a3a48,
-  unclassified:     0x3a3a48,
-  residential:      0x393944,
-  living_street:    0x454040,
-  service:          0x383838,
-  pedestrian:       0x8a7a68,
-  path:             0x9a8868,
-  cycleway:         0x625070,
-  default:          0x3a3a4a,
-};
+  motorway:         0x3c3d3f,
+  motorway_link:    0x3e3f41,
+  trunk:            0x3c3d3f,
+  trunk_link:       0x3e3f41,
+  primary:          0x404143,
+  primary_link:     0x414244,
+  secondary:        0x434446,
+  secondary_link:   0x444547,
+  tertiary:         0x46474a,
+  tertiary_link:    0x46474a,
+  unclassified:     0x48494b,
+  residential:      0x4a4b4d,
+  living_street:    0x6e6862,   // often paved (sampietrini) in Italian centres
+  service:          0x4d4e50,
+  pedestrian:       0x8f8578,
+  path:             0x8c7d64,
+  cycleway:         0x7a4a44,
+  default:          0x4a4b4d,
+}
 
 // Window geometry constants
 export const WIN_FLOOR_HEIGHT = 3.5;   // metres per storey (synced with METERS_PER_LEVEL)
@@ -66,15 +70,30 @@ export const WIN_NIGHT_COLOR  = 0xffcc66;  // warm amber glow at night
 export const DEFAULT_BUILDING_HEIGHT = 10;   // meters
 export const METERS_PER_LEVEL        = 3.5;  // meters per floor
 
-// Car physics constants
-export const CAR_ACCEL       = 25;    // m/s²  acceleration
-export const CAR_BRAKE       = 40;    // m/s²  braking deceleration
-export const CAR_FRICTION    = 0.45;  // velocity damping per second — terminal ≈ ACCEL/FRICTION ≈ 55 m/s
-export const CAR_MAX_SPEED   = 55;    // m/s  (~198 km/h) hard cap
-export const CAR_MAX_REVERSE = -15;   // m/s
-export const STEER_MAX_ANGLE = 0.62;  // radians (~35°) max wheel angle
-export const STEER_RATE      = 2.2;   // rad/s  how fast wheels turn
-export const STEER_RETURN    = 3.5;   // rad/s  how fast wheels self-center
+// Car physics constants (dynamic bicycle model — see car/car.js)
+export const CAR_MAX_SPEED   = 55;    // m/s  (~198 km/h) governor (user-adjustable)
+export const CAR_MAX_REVERSE = -12;   // m/s
+export const STEER_MAX_ANGLE = 0.58;  // radians — lock at standstill (shrinks with speed)
+export const STEER_RATE      = 2.6;   // rad/s  how fast wheels turn
+export const STEER_RETURN    = 4.0;   // rad/s  how fast wheels self-center
+export const CAR_MASS            = 1250;   // kg
+export const CAR_INERTIA         = 1900;   // kg·m² yaw inertia
+export const CAR_CG_FRONT        = 1.25;   // m  CG → front axle
+export const CAR_CG_REAR         = 1.45;   // m  CG → rear axle
+export const CAR_CORNER_STIFF_F  = 85000;  // N/rad
+export const CAR_CORNER_STIFF_R  = 92000;  // N/rad
+export const CAR_GRIP            = 1.05;   // tyre friction coefficient (dry asphalt)
+export const CAR_ENGINE_POWER    = 190000; // W
+export const CAR_MAX_DRIVE_FORCE = 9500;   // N  traction-limited launch
+export const CAR_BRAKE_FORCE     = 13000;  // N
+export const CAR_DRAG            = 0.42;   // N/(m/s)²  aero drag
+export const CAR_ROLL_RESIST     = 14;     // N/(m/s)   rolling resistance
+export const CAR_HANDBRAKE_GRIP  = 0.35;   // rear grip multiplier with handbrake
+export const CAR_COLLIDER_R      = 1.05;   // m  two circles approximate the body
+export const CAR_COLLIDER_OFFSET = 1.15;   // m  circle centres ± along the axis
+export const CAR_RESTITUTION     = 0.25;
+export const GEAR_TOP_SPEEDS     = [12, 21, 31, 42, 52, 70]; // m/s per gear (auto box)
+export const WEATHER_GRIP = { none: 1, rain: 0.72, snow: 0.42 };
 
 // Railway widths (half-width in metres)
 export const RAILWAY_WIDTHS = {
@@ -113,8 +132,6 @@ export const TREE_FOLIAGE_DECIDUOUS = 0x3d9a2a;
 export const TREE_FOLIAGE_CONIFER   = 0x1a5c10;
 export const TREE_FOLIAGE_DEFAULT   = 0x2d7a1f;
 
-// Car collision
-export const CAR_RADIUS = 1.8;   // metres — circle used for wall collision
 
 // Airplane mode
 export const FLY_ACCEL      = 28;  // m/s²  vertical acceleration
@@ -122,7 +139,5 @@ export const FLY_MAX_VSPEED = 22;  // m/s   max vertical speed
 export const FLY_DRAG       = 2.5; // vertical drag coefficient
 
 // Traffic
-export const TRAFFIC_COUNT     = 20;
-export const TRAFFIC_SPEED_MIN = 6;   // m/s (~22 km/h)
-export const TRAFFIC_SPEED_MAX = 14;  // m/s (~50 km/h)
-export const TRAFFIC_COLOR     = 0x998866;
+export const TRAFFIC_COUNT = 36;
+export const DRIVING_SIDE  = 'right'; // 'left' for UK, Japan, …

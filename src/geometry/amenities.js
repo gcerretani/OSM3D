@@ -51,7 +51,7 @@ function _addFountains(group, fountains, proj, elevFn) {
   if (basinGeos.length > 0) {
     const merged = mergeGeometries(basinGeos, false);
     basinGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({ color: 0x8899aa }); // stone/marble
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x8899aa }); // stone/marble
     const mesh = new THREE.Mesh(merged, mat);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
@@ -60,7 +60,7 @@ function _addFountains(group, fountains, proj, elevFn) {
   if (jetGeos.length > 0) {
     const merged = mergeGeometries(jetGeos, false);
     jetGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshLambertMaterial({
+    const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9,
       color: 0x88ccee, transparent: true, opacity: 0.75,
     });
     group.add(new THREE.Mesh(merged, mat));
@@ -102,7 +102,7 @@ function _addChurchCrosses(group, buildings, proj, elevFn) {
     hGeos.push(hGeo);
   }
 
-  const crossMat = new THREE.MeshLambertMaterial({ color: 0xd4c090 }); // warm stone
+  const crossMat = new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0xd4c090 }); // warm stone
 
   if (vGeos.length > 0) {
     const merged = mergeGeometries(vGeos, false);

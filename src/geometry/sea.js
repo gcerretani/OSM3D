@@ -55,7 +55,7 @@ export function buildSeaMesh(coastlines, proj, radiusM) {
   const geo  = new THREE.ShapeGeometry(shape, 2);
   geo.rotateX(-Math.PI / 2);
 
-  const mat  = new THREE.MeshLambertMaterial({ color: 0x1e5c80 });
+  const mat  = new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x1e5c80 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.position.y = 0.02; // above terrain baseline (-0.06) so sea is visible

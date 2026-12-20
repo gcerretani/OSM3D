@@ -85,6 +85,7 @@ export function buildBuildingMesh(buildings, proj, elevFn = null) {
     roughness: 0.85,
     metalness: 0.0,
   });
+  _patchWindowShader(wallMat);
   const roofMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     side: THREE.DoubleSide,
@@ -150,6 +151,7 @@ function buildSingle(bldg, proj, elevFn) {
   const wallNrm = [];
   const wallCol = [];
   const wallIdx = [];
+  const wallWin = [];
 
   for (const ring of rings) {
     const n = ring.length;
@@ -172,11 +174,12 @@ function buildSingle(bldg, proj, elevFn) {
       for (let v = 0; v < 4; v++) {
         wallNrm.push(nx, 0, nz);
         wallCol.push(wCol.r, wCol.g, wCol.b);
+        wallWin.push(0);
       }
       wallIdx.push(base, base + 1, base + 2,  base, base + 2, base + 3);
 
       // Windows on this wall face
-      _addWindows(len, height, groundY, a, b, nx, nz, wallPos, wallNrm, wallCol, wallIdx);
+      _addWindows(len, height, groundY, a, b, nx, nz, wallPos, wallNrm, wallCol, wallIdx, wallWin);
     }
   }
 
@@ -184,6 +187,7 @@ function buildSingle(bldg, proj, elevFn) {
   wallGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(wallPos), 3));
   wallGeo.setAttribute('normal',   new THREE.BufferAttribute(new Float32Array(wallNrm), 3));
   wallGeo.setAttribute('color',    new THREE.BufferAttribute(new Float32Array(wallCol), 3));
+  wallGeo.setAttribute('win',      new THREE.BufferAttribute(new Float32Array(wallWin), 1));
   wallGeo.setIndex(wallIdx);
 
   // ── Roof ──────────────────────────────────────────────────────────────────
@@ -194,7 +198,7 @@ function buildSingle(bldg, proj, elevFn) {
 
 // ── Windows ───────────────────────────────────────────────────────────────────
 
-function _addWindows(wallW, height, groundY, a, b, nx, nz, wallPos, wallNrm, wallCol, wallIdx) {
+function _addWindows(wallW, height, groundY, a, b, nx, nz, wallPos, wallNrm, wallCol, wallIdx, wallWin) {
   // Skip tiny walls or very short buildings
   if (wallW < WIN_SPACING * 0.8 || height < WIN_FLOOR_HEIGHT * 1.6) return;
 
@@ -227,9 +231,12 @@ function _addWindows(wallW, height, groundY, a, b, nx, nz, wallPos, wallNrm, wal
         bx + nx * BUMP, yTop, bz + nz * BUMP,
         ax + nx * BUMP, yTop, az + nz * BUMP,
       );
+      // Random per-window value: decides which windows are lit at night
+      const lit = 0.02 + Math.random() * 0.98;
       for (let v = 0; v < 4; v++) {
         wallNrm.push(nx, 0, nz);
         wallCol.push(_winColor.r, _winColor.g, _winColor.b);
+        wallWin.push(lit);
       }
       wallIdx.push(base, base + 1, base + 2,  base, base + 2, base + 3);
     }
@@ -517,4 +524,46 @@ function projectRing(nodes, proj) {
     if ((l.x - f.x) ** 2 + (l.z - f.z) ** 2 < 0.0001) result.pop();
   }
   return result;
+}
+
+// ── Window shader: glossy glass by day, randomly lit rooms at night ──────────
+
+/** Shared uniform: 0 = day … 1 = night. Updated by main.js every frame. */
+export const buildingUniforms = { uNight: { value: 0 } };
+
+function _patchWindowShader(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = buildingUniforms.uNight;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float win;\nvarying float vWin;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWin = win;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPosB;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPosB = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uNight;
+        varying float vWin;
+        varying vec3 vWPosB;
+        float bh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float bn(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(bh(i), bh(i + vec2(1, 0)), f.x), mix(bh(i + vec2(0, 1)), bh(i + vec2(1, 1)), f.x), f.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (vWin <= 0.0) {
+          float u = dot(vWPosB.xz, vec2(0.7071));
+          float plaster = bn(vec2(u, vWPosB.y) * 1.3) * 0.6 + bn(vec2(u, vWPosB.y) * 7.0) * 0.4;
+          float streak  = bn(vec2(u * 3.0, vWPosB.y * 0.12));
+          diffuseColor.rgb *= 0.86 + 0.16 * plaster;
+          diffuseColor.rgb *= 0.93 + 0.07 * streak;
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vWin > 0.0) roughnessFactor = 0.06;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (vWin > 0.0) metalnessFactor = 0.7;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (vWin > 0.0 && vWin < uNight * 0.55) {
+          vec3 warm = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.9, 1.0), step(0.8, fract(vWin * 37.0)));
+          totalEmissiveRadiance += warm * (0.5 + 0.7 * fract(vWin * 113.0)) * uNight;
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'osm3d-windows';
 }

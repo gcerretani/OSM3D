@@ -11,6 +11,7 @@ npm run preview  # Serve production build locally
 ```
 
 No test suite yet. Correctness is verified by running `npm run dev` and manually testing in the browser.
+`window.__osm3d` exposes `{scene, sun, car, daynight, camera, postfx, traffic}` for console debugging.
 
 ## Architecture Overview
 
@@ -18,23 +19,35 @@ Vanilla JS ES modules + Three.js + Vite. No framework. No type system.
 
 ```
 src/
-  main.js          ← entry: wires everything, runs rAF render loop
-  scene.js         ← Three.js renderer/scene/lights (call once)
-  camera.js        ← follow camera with zoom; exposes setZoom/adjustZoom
-  ui.js            ← DOM: search, GPS button, HUD, loading overlay, error toast
-  constants.js     ← ALL magic numbers live here (physics, road widths, colours)
+  main.js          ← entry: wires everything, loadArea(), streaming, settings, rAF loop
+  scene.js         ← renderer (ACES, PCF soft shadows), lights, followShadow() texel-snapped
+  postfx.js        ← EffectComposer: MSAA HDR target → GTAO → UnrealBloom → OutputPass; quality presets
+  daynight.js      ← Sky shader + PMREM IBL (scene.environment), real solar position, stars, overcast
+  camera.js        ← chase/far/hood/bumper/drone modes, speed FOV, impact shake
+  ui.js            ← search (Photon autocomplete + Nominatim fallback), GPS, HUD, toasts
+  audio.js         ← procedural Web Audio: engine, tyre squeal, wind, rain, impacts
+  mission.js       ← checkpoint race on the real road network + drift scoring
+  traffic.js       ← AI cars on a directed road graph (lanes, oneway, IDM car-following)
+  minimap.js       ← OSM raster minimap, car-up, checkpoint marker
+  weather.js       ← rain/snow particles
+  constants.js     ← ALL magic numbers live here (physics, road widths, colours, endpoints)
+  physics/
+    collisionGrid.js ← spatial hash of wall segments for car collisions
   osm/
-    fetcher.js     ← Overpass API POST + localStorage 24h cache
-    parser.js      ← OSM JSON → {roads[], buildings[]} with full tag extraction
+    fetcher.js     ← Overpass: hedged requests over mirrors, retry rounds, IndexedDB 7-day cache
+    parser.js      ← OSM JSON → {roads[], buildings[], …} with full tag extraction
     projection.js  ← WGS84 → local XZ metres; createProjection(lat, lng)
+    tiles.js       ← slippy-tile math + stitching (DEM and imagery)
+    elevation.js   ← Terrarium DEM tiles (z14) → 6 m grid → bilinear elevFn(x, z)
   geometry/
-    roads.js       ← road mesh: offset-polyline with miter joins, merged geometry
-    buildings.js   ← building mesh: manual wall quads + ShapeGeometry roof, vertex colours
-    terrain.js     ← flat ground plane
+    roads.js       ← densified offset-polyline strips, dashed centre line, asphalt/wet shader
+    buildings.js   ← walls + roofs, windows (glossy by day, lit at night), plaster shader
+    terrain.js     ← DEM-following terrain; loadImagery() drapes Esri aerial photos
+    …              ← areas, water, sea, trees, railways, barriers, bridges, amenities, traffic lights
   car/
-    car.js         ← arcade physics state machine; update(dt, input)
-    carMesh.js     ← procedural Three.js car model; sync(state) each frame
-    controls.js    ← keyboard + touch pointer events → {forward,backward,left,right}
+    car.js         ← dynamic bicycle model (tyre slip, load transfer, combined slip, ESC, handbrake)
+    carMesh.js     ← procedural PBR car, headlight spotlights, brake lights, body roll/pitch
+    controls.js    ← keyboard (ramped analog), touch, Gamepad API → {throttle, brake, steer, handbrake}
 ```
 
 ## Coordinate Convention
@@ -46,11 +59,14 @@ src/
 
 ## Key Invariants
 
-- **Steering sign**: `input.left → +STEER_MAX_ANGLE` (angle increases = CCW = left); `input.right → −STEER_MAX_ANGLE`. Do not flip.
+- **Steering sign**: `steer > 0` = left → positive wheel angle → angle increases (CCW). Do not flip.
+- **Car body frame**: forward `F = (sin a, cos a)`, left `L = (cos a, −sin a)`; `vx` along F, `vy` along L, `yawRate = da/dt`. The physics runs 4 substeps per frame; below ~5 m/s it blends to a kinematic model (no singularity).
+- **Shader patches**: roads (`roadUniforms.uWet`) and building walls (`buildingUniforms.uNight`, attribute `win`) use `onBeforeCompile` with a `customProgramCacheKey`. Every wall geometry must carry the `win` attribute or `mergeGeometries` fails.
+- **Streaming**: reload centres are snapped to a 0.002° grid so the next area can be prefetched (OSM + DEM) before the car reaches it.
 - **Building Z**: `ShapeGeometry` roof uses `(p.x, -p.z)` shape coords + `rotateX(-π/2)` to land at `(x, height, +z)`. Using `+p.z` breaks it (z-flip bug).
 - **Merge geometries**: roads and buildings each merge into ONE `BufferGeometry` to minimise draw calls. Do not add per-object `Mesh` for static world geometry.
 - **dt cap**: render loop caps `dt = Math.min(rawDt, 0.05)` to prevent physics explosion after tab switch.
-- **Shadow target**: `sun.target.position` is updated every frame to follow the car; without this, shadows disappear far from origin.
+- **Shadow target**: `followShadow()` moves sun + target with the car every frame (±140 m frustum, texel-snapped). The sun *direction* lives in `sun.userData.dir` (set by DayNightCycle).
 
 ## Adding New Features — Patterns to Follow
 
@@ -70,12 +86,13 @@ All camera logic is in `src/camera.js`. The `zoomFactor` scales both `CAMERA_DIS
 
 | API | Usage | Auth |
 |---|---|---|
-| Overpass API | Fetch OSM roads & buildings | None (POST, rate-limited) |
-| Nominatim | Geocode text search | None (requires User-Agent header) |
-| Browser Geolocation | GPS button | User permission prompt |
-
-Overpass endpoint: `https://overpass-api.de/api/interpreter`  
-Fallback: `https://overpass.kumi.systems/api/interpreter`
+| Overpass API (3 mirrors, see `OVERPASS_URLS`) | OSM roads, buildings, … | None (POST, rate-limited) |
+| Photon (komoot) | Search autocomplete, reverse geocode | None |
+| Nominatim | Search fallback | None — **never send custom headers** (CORS preflight fails) |
+| AWS Terrain Tiles (Terrarium) | Elevation (DEM) | None, CORS ok |
+| Esri World Imagery | Aerial photo on terrain (toggle) | None; attribution required |
+| OSM raster tiles | Minimap | None |
+| Browser Geolocation | GPS (needs HTTPS) | User permission prompt |
 
 ## Deployment
 

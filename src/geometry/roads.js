@@ -44,19 +44,22 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
+    _patchAsphalt(mat);
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     // elevation already baked into vertex Y; tiny global offset prevents z-fighting with terrain
-    mesh.position.y = 0.05;
+    mesh.position.y = 0.08;
     group.add(mesh);
   }
 
   if (markGeos.length > 0) {
     const merged = mergeGeometries(markGeos, false);
     markGeos.forEach(g => g.dispose());
-    const mat  = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    const mat  = new THREE.MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.6, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(merged, mat);
-    mesh.position.y = 0.08;
+    mesh.receiveShadow = true;
+    mesh.position.y = 0.09;
     group.add(mesh);
   }
 
@@ -67,16 +70,39 @@ export function buildRoadMesh(roads, proj, elevFn = null) {
 
 function buildRoadStrip(road, proj, elevFn, colorHex) {
   const halfW = getHalfWidth(road);
-  const pts   = projectAndDeduplicate(road.nodes, proj);
+  const pts   = densify(projectAndDeduplicate(road.nodes, proj), 5);
   if (pts.length < 2) return null;
 
   return buildQuadStrip(pts, halfW, elevFn, colorHex);
 }
 
 function buildCentreLine(road, proj, elevFn) {
-  const pts = projectAndDeduplicate(road.nodes, proj);
+  const pts = densify(projectAndDeduplicate(road.nodes, proj), 1.5);
   if (pts.length < 2) return null;
-  return buildQuadStrip(pts, 0.15, elevFn); // 0.3 m wide centre dash — no colour attribute
+  // Dashed centre line: 4.5 m dash / 7.5 m gap (Italian/EU urban standard)
+  const DASH = 4.5, PERIOD = 12;
+  const dashes = [];
+  let run = 0, cur = [];
+  for (let i = 0; i < pts.length; i++) {
+    if (i > 0) run += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    if (run % PERIOD < DASH) cur.push(pts[i]);
+    else if (cur.length) { if (cur.length >= 2) dashes.push(cur); cur = []; }
+  }
+  if (cur.length >= 2) dashes.push(cur);
+  const geos = dashes.map(d => buildQuadStrip(d, 0.07, elevFn));
+  return geos.length ? mergeGeometries(geos, false) : null;
+}
+
+/** Insert intermediate points so no segment is longer than maxLen metres. */
+export function densify(pts, maxLen) {
+  if (pts.length < 2) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / maxLen);
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+  }
+  return out;
 }
 
 // ── Quad strip (miter join) ───────────────────────────────────────────────────
@@ -199,4 +225,37 @@ export function segDir(a, b) {
 function _bridgeElevFn(elevFn, layer) {
   const lift = 6 + Math.max(0, (layer - 1)) * 4; // 6m base + 4m per extra layer
   return (x, z) => (elevFn ? elevFn(x, z) : 0) + lift;
+}
+
+// ── Asphalt shader: world-space grain + wetness (rain) ────────────────────────
+
+/** Shared uniform: 0 = dry … 1 = soaked. Driven by the weather system. */
+export const roadUniforms = { uWet: { value: 0 } };
+
+function _patchAsphalt(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWet = roadUniforms.uWet;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float uWet;
+        varying vec3 vWPos;
+        float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float grain = vnoise(vWPos.xz * 6.0) * 0.5 + vnoise(vWPos.xz * 0.35) * 0.5;
+        float aggregate = step(0.93, h2(floor(vWPos.xz * 40.0)));
+        diffuseColor.rgb *= 0.82 + 0.3 * grain + 0.25 * aggregate;
+        float puddle = smoothstep(0.55, 0.75, vnoise(vWPos.xz * 0.15 + 7.0));
+        float wet = uWet * mix(0.7, 1.0, puddle);
+        diffuseColor.rgb *= mix(1.0, 0.5, wet);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.86 + 0.1 * grain, 0.06, wet);`);
+  };
+  mat.customProgramCacheKey = () => 'osm3d-asphalt';
 }

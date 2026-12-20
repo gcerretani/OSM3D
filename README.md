@@ -10,15 +10,17 @@ A browser-based 3D driving simulator that renders real-world city geometry from 
 
 ## Features
 
-- **Real-world geometry** — roads and buildings fetched live from the OpenStreetMap Overpass API
-- **Building colours** — reads `building:colour`, `building:material`, and building-type tags to colour each building individually
-- **3D buildings** — height from `height`, `building:levels`, or sensible defaults
-- **Any location** — search bar powered by Nominatim geocoding
-- **GPS support** — one tap to load the area around your current position
-- **Keyboard + touch controls** — WASD / arrow keys on desktop; virtual D-pad on mobile
-- **Pinch-to-zoom** — two-finger pinch on mobile; scroll wheel on desktop
-- **Offline cache** — OSM data cached in `localStorage` for 24 h (instant reload)
-- **No server needed** — pure static files, deployable on GitHub Pages or any CDN
+- **Real-world geometry** — roads, buildings, landuse, water, trees, railways, barriers from OpenStreetMap
+- **Real terrain** — high-resolution DEM (AWS Terrain Tiles) with **aerial imagery** draped on the ground
+- **Physically based lighting** — atmospheric sky, image-based lighting from the sky, real sun position for the place/date/time, stars at night, soft shadows, GTAO ambient occlusion, HDR bloom
+- **Living city** — lit windows at night, wet reflective asphalt in rain, AI traffic that keeps its lane, respects one-way streets, turns at junctions and keeps a safe distance
+- **Realistic driving** — dynamic bicycle model with tyre slip, weight transfer, power oversteer, ESC (switch it off to drift), handbrake, collisions with buildings and cars
+- **Gameplay** — checkpoint races on real streets with records per area, drift scoring, 5 camera views
+- **Procedural audio** — engine, tyres, wind, rain, impacts (Web Audio, no samples)
+- **Search anywhere** — autocomplete (Photon), addresses, coordinates, or **your current GPS position**
+- **Seamless streaming** — the next area is prefetched while you drive; OSM data cached in IndexedDB for 7 days
+- **Keyboard, touch and gamepad** — analog steering and pedals on gamepads
+- **No server needed** — pure static files, deployable on GitHub Pages
 
 ---
 
@@ -58,6 +60,20 @@ npm run preview # serve the built app locally
 
 | Input | Action |
 |---|---|
+| `W` / `↑` · `S` / `↓` | Throttle · Brake / reverse |
+| `A` / `←` · `D` / `→` | Steer |
+| `Space` | Handbrake (climb in fly mode) |
+| `C` | Cycle camera (chase, far, hood, bumper, drone) |
+| `R` | Put the car back on the nearest road |
+| `T` | Start / cancel a checkpoint race |
+| `N` | Jump to the next time of day |
+| `F` | Fly mode |
+| `M` | Mute / unmute |
+| Gamepad | Left stick steer, RT/LT throttle/brake, X/RB handbrake |
+| Scroll / pinch / `+` `−` | Zoom |
+| ⊕ button or "La mia posizione" in search | Load the area at your GPS position |
+
+---|---|
 | `W` / `↑` | Accelerate |
 | `S` / `↓` | Brake / Reverse |
 | `A` / `←` | Steer left |
@@ -116,7 +132,7 @@ z = −(lat − lat₀) × R × π/180
 ### Data Pipeline
 
 ```
-Overpass API  →  OSM JSON  →  parser.js  →  roads[] + buildings[]
+Overpass (hedged mirrors, IndexedDB cache)  →  OSM JSON  →  parser.js  →  roads[] + buildings[]
                                                ↓              ↓
                                           roads.js      buildings.js
                                                ↓              ↓
@@ -127,11 +143,15 @@ Overpass API  →  OSM JSON  →  parser.js  →  roads[] + buildings[]
 
 ### Car Physics
 
-Arcade-style: no tyre slip model. State: `(x, z, angle, speed, wheelAngle)`.
+Dynamic bicycle model (`src/car/car.js`), 4 substeps per frame:
 
-- **Acceleration**: `speed += ACCEL × dt`
-- **Friction**: `speed *= exp(−FRICTION × dt)` (frame-rate independent)
-- **Steering**: front wheel angle lerps to target; heading changes proportional to `speed × wheelAngle`
+- **Tyres**: linear cornering stiffness capped by μ·Fz (front/rear loads include longitudinal weight transfer)
+- **Combined slip**: rear lateral grip shrinks under drive force → power oversteer; handbrake cuts rear grip
+- **Engine**: power-limited drive force with traction cap, aero drag, rolling resistance, 6-speed auto box (rpm for HUD/audio)
+- **ESC**: limits yaw rate to what the tyres can sustain and cuts power while sliding (toggle off to drift)
+- **Low speed**: blends to a kinematic model below ~5 m/s for stable manoeuvring
+- **Weather**: grip ×0.72 in rain, ×0.42 in snow
+- **Collisions**: two circles vs. wall segments from a spatial hash, impulse response with yaw torque
 
 ---
 

@@ -105,9 +105,11 @@ export function buildAreaMesh(areas, proj, elevFn = null) {
     side: THREE.DoubleSide,
     roughness: 0.98,
     metalness: 0.0,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   const mesh = new THREE.Mesh(merged, mat);
   mesh.receiveShadow = true;
+  mesh.userData.kind = 'areas';
   return mesh;
 }
 
@@ -170,6 +172,11 @@ function _buildSingleArea(area, proj, elevFn, addColors = true) {
   const geo   = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, Y, 0);
+  // Drape every vertex on the DEM so large areas follow the terrain
+  if (elevFn) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, elevFn(pos.getX(i), pos.getZ(i)) + 0.03);
+  }
 
   if (addColors) {
     const hex    = AREA_COLORS[area.areaType] ?? AREA_COLORS.default;
