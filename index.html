@@ -254,6 +254,9 @@
     #hud-kmh   { font-size: 11px; color: #aaa; }
     #hud-odo   { font-size: 11px; color: #666; margin-top: 5px; font-variant-numeric: tabular-nums; }
 
+    #hud-assist { display: flex; gap: 5px; margin-top: 4px; font: bold 9px/1 system-ui, sans-serif; letter-spacing: 0.04em; }
+    #hud-assist span { padding: 2px 4px; border-radius: 3px; color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.12); }
+    #hud-assist span.on { color: #1a1200; background: #ffb800; border-color: #ffb800; }
     #hud-gear-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
     #hud-gear { font-size: 14px; font-weight: bold; color: #ffd27e; min-width: 12px; }
     #hud-rpm { flex: 1; height: 5px; background: rgba(255,255,255,0.12); border-radius: 3px; overflow: hidden; min-width: 60px; }
@@ -528,6 +531,25 @@
       background: rgba(40,140,80,0.35); border-color: rgba(120,255,170,0.5); }
     html.touch #fly-touch-cluster { bottom: calc(14px + var(--sab)); }
 
+    /* Analog steering pad (default) — the ◀ ▶ buttons only in "buttons" mode */
+    #steer-pad {
+      position: relative; width: 190px; height: 84px; border-radius: 42px;
+      background: rgba(20,24,36,0.45); border: 2px solid rgba(255,255,255,0.3);
+      backdrop-filter: blur(4px); touch-action: none; display: none;
+    }
+    #steer-pad.active { border-color: rgba(120,200,255,0.7); }
+    #steer-knob {
+      position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+      border-radius: 50%; background: rgba(255,255,255,0.85); box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      transition: transform 0.06s linear; pointer-events: none;
+    }
+    .steer-arrows { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center;
+      padding: 0 14px; color: rgba(255,255,255,0.5); font-size: 18px; pointer-events: none; }
+    html.touch:not(.steer-buttons) #steer-pad { display: block; }
+    html.touch:not(.steer-buttons) #btn-left, html.touch:not(.steer-buttons) #btn-right { display: none; }
+    html.steer-tilt #steer-pad { display: none !important; }
+    @media (orientation: landscape) and (max-height: 360px) { #steer-pad { width: 170px; height: 72px; } }
+
     /* Landscape phones: narrow search bar on the left, minimap top-right, HUD centred at the bottom */
     @media (orientation: landscape) {
       html.compact #search-panel { right: auto; width: min(440px, 48vw); }
@@ -623,9 +645,8 @@
         <input type="checkbox" id="setting-collisions">
       </div>
       <div class="settings-row">
-        <label for="setting-esc">ESC</label>
-        <input type="checkbox" id="setting-esc">
-        <span class="hint">off per derapare</span>
+        <label for="setting-assist">Assistenze</label>
+        <select id="setting-assist" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;"><option value="full">Complete</option><option value="sport">Sport (derapate)</option><option value="off">Nessuna (simulazione)</option></select>
       </div>
       <div class="settings-row">
         <label for="setting-time">Ora (solare)</label>
@@ -661,6 +682,7 @@
         <span id="hud-kmh">km/h</span>
       </div>
       <div id="hud-gear-row"><span id="hud-gear">1</span><div id="hud-rpm"><div id="hud-rpm-bar"></div></div></div>
+      <div id="hud-assist"><span id="hud-abs">ABS</span><span id="hud-tcs">TCS</span><span id="hud-esc">ESC</span></div>
       <div id="hud-odo">0 m</div>
     </div>
 
@@ -698,6 +720,10 @@
     <!-- Touch drive controls (shown only on touch devices) -->
     <div id="touch-controls">
       <div class="touch-cluster left-cluster">
+        <div id="steer-pad" aria-label="Sterzo: trascina a destra o sinistra">
+          <div class="steer-arrows"><span>&#9664;</span><span>&#9654;</span></div>
+          <div id="steer-knob"></div>
+        </div>
         <div class="touch-btn" id="btn-left">&#9664;</div>
         <div class="touch-btn" id="btn-right">&#9654;</div>
       </div>
@@ -770,9 +796,12 @@
           <input type="password" id="side-google-key" class="key-input" placeholder="AIza… (Map Tiles API)" autocomplete="off" spellcheck="false">
         </div>
         <div class="side-menu-row">
-          <label for="side-esc">ESC</label>
-          <input type="checkbox" id="side-esc">
-          <span class="hint">off per derapare</span>
+          <label for="side-steer">Sterzo touch</label>
+          <select id="side-steer" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;"><option value="drag">Trascina</option><option value="tilt">Inclina il telefono</option><option value="buttons">Pulsanti</option></select>
+        </div>
+        <div class="side-menu-row">
+          <label for="side-assist">Assistenze</label>
+          <select id="side-assist" style="flex:1;background:rgba(255,255,255,0.08);color:white;border:1px solid rgba(255,255,255,0.2);border-radius:5px;padding:4px 8px;font-size:13px;"><option value="full">Complete</option><option value="sport">Sport (derapate)</option><option value="off">Nessuna (simulazione)</option></select>
         </div>
 
         <!-- Max speed -->

@@ -71,28 +71,49 @@ export const DEFAULT_BUILDING_HEIGHT = 10;   // meters
 export const METERS_PER_LEVEL        = 3.5;  // meters per floor
 
 // Car physics constants (dynamic bicycle model — see car/car.js)
-export const CAR_MAX_SPEED   = 55;    // m/s  (~198 km/h) governor (user-adjustable)
-export const CAR_MAX_REVERSE = -12;   // m/s
-export const STEER_MAX_ANGLE = 0.58;  // radians — lock at standstill (shrinks with speed)
-export const STEER_RATE      = 2.6;   // rad/s  how fast wheels turn
-export const STEER_RETURN    = 4.0;   // rad/s  how fast wheels self-center
-export const CAR_MASS            = 1250;   // kg
-export const CAR_INERTIA         = 1900;   // kg·m² yaw inertia
-export const CAR_CG_FRONT        = 1.25;   // m  CG → front axle
-export const CAR_CG_REAR         = 1.45;   // m  CG → rear axle
-export const CAR_CORNER_STIFF_F  = 85000;  // N/rad
-export const CAR_CORNER_STIFF_R  = 92000;  // N/rad
-export const CAR_GRIP            = 1.05;   // tyre friction coefficient (dry asphalt)
-export const CAR_ENGINE_POWER    = 190000; // W
-export const CAR_MAX_DRIVE_FORCE = 9500;   // N  traction-limited launch
-export const CAR_BRAKE_FORCE     = 13000;  // N
-export const CAR_DRAG            = 0.42;   // N/(m/s)²  aero drag
-export const CAR_ROLL_RESIST     = 14;     // N/(m/s)   rolling resistance
-export const CAR_HANDBRAKE_GRIP  = 0.35;   // rear grip multiplier with handbrake
+export const STEER_MAX_ANGLE = 0.58;  // radians — road-wheel lock (Ackermann mean)
+export const STEER_RATE      = 3.2;   // rad/s  steering rack speed (keyboard / touch)
+export const STEER_RETURN    = 4.5;   // rad/s  self-centring when released
+
+// ── Vehicle (rear-wheel-drive sports saloon) ──────────────────────────────────
+export const CAR_MASS            = 1380;   // kg (with driver)
+export const CAR_INERTIA         = 2150;   // kg·m² yaw inertia
+export const CAR_CG_FRONT        = 1.30;   // m  CG → front axle
+export const CAR_CG_REAR         = 1.40;   // m  CG → rear axle
+export const CAR_CG_HEIGHT       = 0.50;   // m
+export const CAR_TRACK           = 1.56;   // m
+export const CAR_ROLL_SPLIT      = 0.56;   // share of lateral load transfer on the front axle
+export const CAR_SUSP_LAG        = 0.09;   // s  suspension settle time (load transfer lag)
+export const WHEEL_RADIUS        = 0.33;   // m
+export const WHEEL_INERTIA       = 1.1;    // kg·m² (wheel + tyre + half shaft)
+// Tyres: combined-slip "magic formula" (similarity method)
+export const CAR_GRIP            = 1.08;   // peak friction coefficient (dry asphalt)
+export const TYRE_SLIP_PEAK      = 0.10;   // longitudinal slip ratio at peak grip
+export const TYRE_ANGLE_PEAK     = 0.13;   // rad slip angle at peak grip (~7.5°)
+export const TYRE_SHAPE_C        = 1.75;   // falloff after the peak (sliding ≈ 75 % of peak)
+export const TYRE_LOAD_SENS      = 0.10;   // grip loss per unit of extra relative load
+export const TYRE_RELAX          = 0.35;   // m  relaxation length (low-speed stability)
+// Engine & drivetrain
+export const ENGINE_IDLE_RPM     = 900;
+export const ENGINE_REDLINE      = 7000;
+export const ENGINE_TORQUE_CURVE = [[900, 190], [2000, 270], [3500, 330], [5000, 340], [6200, 315], [7000, 280]]; // rpm, N·m
+export const ENGINE_BRAKE_TORQUE = 45;     // N·m at idle, grows with rpm
+export const GEAR_RATIOS         = [3.55, 2.20, 1.55, 1.20, 0.98, 0.82];
+export const GEAR_REVERSE        = 3.30;
+export const FINAL_DRIVE         = 3.73;
+export const DRIVETRAIN_EFF      = 0.90;
+export const SHIFT_TIME          = 0.22;   // s  torque interruption while shifting
+export const BRAKE_TORQUE_FRONT  = 2400;   // N·m per wheel at full pedal
+export const BRAKE_TORQUE_REAR   = 1300;
+export const HANDBRAKE_TORQUE    = 3000;   // N·m per rear wheel
+export const CAR_DRAG            = 0.40;   // N/(m/s)²  ½ρ·Cd·A
+export const CAR_DOWNFORCE       = 0.06;   // N/(m/s)²
+export const CAR_ROLL_RESIST     = 0.012;  // rolling resistance coefficient
+export const CAR_MAX_SPEED       = 55;     // m/s  governor (user-adjustable)
+export const CAR_MAX_REVERSE     = -9;     // m/s (~32 km/h)
 export const CAR_COLLIDER_R      = 1.05;   // m  two circles approximate the body
 export const CAR_COLLIDER_OFFSET = 1.15;   // m  circle centres ± along the axis
 export const CAR_RESTITUTION     = 0.25;
-export const GEAR_TOP_SPEEDS     = [12, 21, 31, 42, 52, 70]; // m/s per gear (auto box)
 export const WEATHER_GRIP = { none: 1, rain: 0.72, snow: 0.42 };
 
 // Railway widths (half-width in metres)

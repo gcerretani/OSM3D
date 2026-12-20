@@ -213,10 +213,18 @@ export function initUI(onLoadArea, getBias = () => null) {
     if (ms) areaTimer = setTimeout(() => { areaName.style.display = 'none'; }, ms);
   }
 
+  const lamps = {}, lampUntil = {};
   function updateHUD(s) {
     hudSpeed.textContent = Math.abs(Math.round(Math.hypot(s.speed, s.lateral ?? 0) * 3.6));
     if (hudGear) hudGear.textContent = s.flying ? '✈' : s.gear;
     if (hudRpm) hudRpm.style.width = `${Math.min(100, (s.rpm / 7000) * 100)}%`;
+    // Assist lights stay on briefly so a flicker is readable
+    const now = performance.now();
+    for (const [k, id] of [['abs', 'hud-abs'], ['tcs', 'hud-tcs'], ['escOn', 'hud-esc']]) {
+      if (s[k]) lampUntil[id] = now + 350;
+      const el = lamps[id] ??= document.getElementById(id);
+      el?.classList.toggle('on', (lampUntil[id] ?? 0) > now);
+    }
     if (hudOdo) {
       const m = s.odometer, km = m / 1000;
       hudOdo.textContent = m < 1000 ? Math.round(m) + ' m' : km < 10 ? km.toFixed(2) + ' km'

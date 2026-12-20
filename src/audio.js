@@ -93,6 +93,19 @@ export class CarAudio {
     src.start(t, Math.random()); src.stop(t + 0.8);
   }
 
+  /** Short exhaust pop (backfire on lift-off / gear change). */
+  pop(level = 0.5) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this._noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 180 + Math.random() * 140; f.Q.value = 1.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level * 0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08 + Math.random() * 0.05);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random()); src.stop(t + 0.2);
+  }
+
   update(s, dt) {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -104,15 +117,30 @@ export class CarAudio {
     this.o2.frequency.setTargetAtTime(fire * 0.5, t, k);
     this.o3.frequency.setTargetAtTime(fire * 2.01, t, k);
     this.engFilter.frequency.setTargetAtTime(300 + rpm * 0.25 + load * 1800, t, k);
-    this.engGain.gain.setTargetAtTime(s.flying ? 0.05 : 0.10 + load * 0.16 + rpm / 60000, t, k);
+    if (!s.shifting) this.engGain.gain.setTargetAtTime(s.flying ? 0.05 : 0.10 + load * 0.16 + rpm / 60000, t, k);
     this.intake.frequency.setTargetAtTime(600 + rpm * 0.4, t, k);
     this.intakeGain.gain.setTargetAtTime(load * 0.05, t, k);
 
     const v = Math.hypot(s.speed, s.lateral ?? 0);
-    const slip = Math.abs(s.slip ?? 0) + (s.handbrake && v > 3 ? 0.2 : 0);
-    const sq = v > 4 && !s.flying ? Math.min(1, Math.max(0, (slip - 0.07) * 4)) : 0;
-    this.squealGain.gain.setTargetAtTime(sq * 0.22, t, 0.03);
-    this.squeal.frequency.setTargetAtTime(900 + sq * 500 + Math.sin(t * 23) * 60, t, 0.02);
+    // Tyres: lateral slides squeal, lock-ups / wheelspin screech higher
+    let slide = 0, lock = 0;
+    for (const w of s.wheels ?? []) {
+      const k = Math.min(1, Math.max(0, (w.slip - 1.05) / 1.6));
+      if (Math.abs(w.kappa) > 0.3) lock = Math.max(lock, k); else slide = Math.max(slide, k);
+    }
+    const sq = v > 2 && !s.flying ? Math.max(slide, lock) : 0;
+    this.squealGain.gain.setTargetAtTime(sq * 0.24, t, 0.03);
+    this.squeal.frequency.setTargetAtTime((lock > slide ? 1500 : 950) + sq * 350 + Math.sin(t * 23) * 60, t, 0.02);
+
+    // Gear change: brief drop of the engine note; lift-off at high revs: pops
+    if (s.shifting && !this._wasShifting) {
+      this.engGain.gain.setTargetAtTime(0.05, t, 0.02);
+      this.pop(0.35);
+    }
+    this._wasShifting = s.shifting;
+    const lifting = (this._lastThrottle ?? 0) > 0.6 && load < 0.1 && rpm > 4500;
+    if (lifting) { this.pop(0.6); setTimeout(() => this.pop(0.4), 90 + Math.random() * 80); }
+    this._lastThrottle = load;
 
     this.windGain.gain.setTargetAtTime(Math.min(0.35, v * v / 6000) + Math.min(0.05, v / 400), t, 0.1);
     this.wind.frequency.setTargetAtTime(300 + v * 20, t, 0.1);
