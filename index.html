@@ -2,12 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <script>
+    // Layout mode before first paint: 'touch' = phone/tablet controls, 'compact' = small top bar
+    (function () {
+      var h = document.documentElement;
+      var touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+      function upd() { h.classList.toggle('compact', touch || innerWidth < 640 || innerHeight < 500); }
+      if (touch) h.classList.add('touch');
+      upd(); addEventListener('resize', upd);
+    })();
+  </script>
   <title>OSM3D — Drive the World</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { overflow: hidden; background: #1a1a2e; }
-    canvas { display: block; }
+    body { overflow: hidden; background: #9fb6cc; }
+    /* The 3D view always covers the whole screen (the buffer size is managed in JS) */
+    body > canvas { display: block; position: fixed; inset: 0; width: 100% !important; height: 100% !important; touch-action: none; }
 
     #ui-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 100; }
     #ui-overlay > * { pointer-events: auto; }
@@ -192,6 +205,11 @@
     .side-menu-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
     .side-menu-btn .btn-icon { font-size: 18px; flex-shrink: 0; line-height: 1; }
 
+    #diag-box {
+      white-space: pre-wrap; word-break: break-word; font: 11px/1.4 ui-monospace, monospace;
+      background: rgba(0,0,0,0.35); border-radius: 6px; padding: 8px; margin: 8px 0 0;
+      color: rgba(255,255,255,0.85); user-select: text; -webkit-user-select: text;
+    }
     .side-menu-divider { height: 1px; background: rgba(255,255,255,0.1); margin: 12px 0; }
 
     .side-menu-section-title {
@@ -334,7 +352,13 @@
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    #loading-text { font-size: 16px; color: rgba(255,255,255,0.85); }
+    #loading-text { font-size: 16px; color: rgba(255,255,255,0.85); text-align: center; max-width: 86vw; line-height: 1.4; }
+    #loading-actions { display: none; gap: 10px; flex-wrap: wrap; justify-content: center; }
+    #loading-overlay.failed .spinner { display: none; }
+    #loading-overlay.failed #loading-actions { display: flex; }
+    #loading-actions button { padding: 12px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.1); color: white; font-size: 15px; cursor: pointer; }
+    #loading-retry { background: #2d6cdf !important; border-color: #2d6cdf !important; font-weight: 600; }
 
     /* ── Error toast ───────────────────────────────────────────────────────── */
     #error-toast {
@@ -421,29 +445,94 @@
       margin-left: 2px;
     }
 
-    /* ── Responsive ─────────────────────────────────────────────────────────── */
-    @media (max-width: 480px) {
-      #search-panel {
-        top: 10px; left: 10px; right: 10px;
-        transform: none; min-width: 0;
-      }
-      /* Hide GPS/Fly/Settings from top bar — they live in the side menu on mobile */
-      #search-panel #gps-btn,
-      #search-panel #btn-fly,
-      #search-panel #settings-btn { display: none; }
-      /* Show hamburger button */
-      #menu-btn { display: flex; }
-      /* Desktop settings dropdown hidden on mobile (content is in side menu) */
-      #settings-panel { display: none !important; }
-      /* HUD: smaller on mobile */
-      #hud { bottom: 200px; padding: 6px 10px; }
-      #hud-speed { font-size: 20px; }
-      #hud-odo   { font-size: 10px; margin-top: 3px; }
-      #area-name { top: 62px; }
-      #error-toast { right: 10px; bottom: 200px; max-width: calc(100vw - 20px); }
-      #zoom-controls { bottom: 100px; }
-      #minimap { bottom: 260px; width: 120px; height: 120px; border-radius: 60px; }
-      .right-cluster { right: 86px; }
+    /* ── Compact layout (phones, tablets, small windows) ─────────────────────── */
+    :root {
+      --sat: env(safe-area-inset-top, 0px);  --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px);
+    }
+    html, body { overscroll-behavior: none; }
+    html.touch #attribution { display: none; } /* shown in the drawer instead */
+    html.compact #search-panel {
+      top: calc(8px + var(--sat)); left: calc(8px + var(--sal)); right: calc(8px + var(--sar));
+      transform: none; min-width: 0; padding: 6px; gap: 6px; border-radius: 12px;
+    }
+    html.compact #search-input { min-width: 0; padding: 8px 10px; font-size: 16px; /* ≥16px: no iOS zoom */ }
+    html.compact #search-btn,
+    html.compact #btn-fly, html.compact #btn-camera, html.compact #btn-race,
+    html.compact #settings-btn { display: none; }
+    html.compact #gps-btn, html.compact #menu-btn { display: flex; width: 40px; height: 40px; }
+    html.compact #settings-panel { display: none !important; }
+    html.compact #area-name { top: calc(62px + var(--sat)); left: calc(10px + var(--sal)); transform: none; max-width: 60vw; font-size: 11px; }
+    html.compact #error-toast {
+      top: calc(64px + var(--sat)); bottom: auto; left: 50%; right: auto; transform: translateX(-50%);
+      max-width: min(92vw, 420px); text-align: center;
+    }
+    html.compact #attribution { font-size: 8px; max-width: 70vw; white-space: normal; text-align: center; opacity: 0.75;
+      bottom: calc(1px + var(--sab)); }
+    html.compact #race-hud { top: calc(62px + var(--sat)); left: 50%; right: auto; transform: translateX(-50%); padding: 4px 10px; }
+    html.compact #race-timer { font-size: 18px; }
+    html.compact #banner { font-size: 20px; top: 28%; width: 90vw; }
+    html.compact #drift-score { font-size: 18px; top: 36%; }
+
+    /* Drawer: always fits the screen and scrolls */
+    #side-menu {
+      width: min(320px, 88vw); left: calc(-1 * min(340px, 92vw));
+      height: 100%; height: 100dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain; touch-action: pan-y;
+      padding-top: var(--sat); padding-bottom: calc(16px + var(--sab)); padding-left: var(--sal);
+      box-sizing: border-box;
+    }
+    .side-menu-btn { min-height: 46px; }
+    .side-menu-row { min-height: 40px; }
+    .side-menu-row select { min-height: 36px; font-size: 15px !important; }
+    .side-menu-row input[type=checkbox] { width: 22px; height: 22px; }
+    .side-menu-attrib { font-size: 11px; color: rgba(255,255,255,0.45); line-height: 1.5; margin-top: 8px; }
+    .side-menu-attrib a { color: inherit; }
+
+    /* ── Touch devices: HUD, minimap and controls that never overlap ─────────── */
+    html.touch #zoom-controls { display: none; }
+    html.touch #minimap { width: 96px; height: 96px; border-radius: 48px; bottom: auto;
+      top: calc(64px + var(--sat)); right: calc(10px + var(--sar)); }
+    html.touch #hud {
+      bottom: auto; top: calc(64px + var(--sat)); left: calc(10px + var(--sal));
+      padding: 5px 9px; min-width: 70px;
+    }
+    html.touch #hud-speed { font-size: 22px; }
+    html.touch #hud-odo { display: none; }
+    html.touch #area-name { top: calc(122px + var(--sat)); }
+
+    html.touch #touch-controls { height: auto; bottom: 0; top: auto; }
+    html.touch .touch-cluster { bottom: calc(14px + var(--sab)); gap: 12px; }
+    html.touch .left-cluster  { left: calc(14px + var(--sal)); }
+    html.touch .right-cluster {
+      right: calc(14px + var(--sar));
+      display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto;
+      gap: 10px; align-items: end;
+    }
+    html.touch .touch-btn { width: 70px; height: 70px; font-size: 26px; background: rgba(20,24,36,0.45);
+      border-color: rgba(255,255,255,0.35); backdrop-filter: blur(4px); }
+    html.touch #btn-handbrake { grid-column: 1; grid-row: 1; width: 58px; height: 58px; font-size: 20px; justify-self: center; }
+    html.touch #btn-brake     { grid-column: 1; grid-row: 2; }
+    html.touch #btn-gas       { grid-column: 2; grid-row: 1 / span 2; height: 150px; border-radius: 36px; font-size: 30px;
+      background: rgba(40,140,80,0.35); border-color: rgba(120,255,170,0.5); }
+    html.touch #fly-touch-cluster { bottom: calc(14px + var(--sab)); }
+
+    /* Landscape phones: narrow search bar on the left, minimap top-right, HUD centred at the bottom */
+    @media (orientation: landscape) {
+      html.compact #search-panel { right: auto; width: min(440px, 48vw); }
+      html.touch #minimap { top: calc(8px + var(--sat)); width: 84px; height: 84px; }
+      html.touch #hud { top: auto; bottom: calc(12px + var(--sab)); left: 50%; transform: translateX(-50%); text-align: center; }
+      html.touch #hud-gear-row { justify-content: center; }
+      html.touch #area-name { top: calc(60px + var(--sat)); }
+      html.compact #race-hud { top: calc(8px + var(--sat)); left: auto; right: calc(104px + var(--sar)); transform: none; }
+      html.compact #error-toast { top: calc(60px + var(--sat)); }
+      html.touch .touch-btn { width: 64px; height: 64px; }
+      html.touch #btn-gas { height: 138px; }
+    }
+    @media (orientation: landscape) and (max-height: 360px) {
+      html.touch .touch-btn { width: 56px; height: 56px; font-size: 22px; }
+      html.touch #btn-gas { height: 122px; }
+      html.touch #btn-handbrake { width: 50px; height: 50px; }
     }
   </style>
 </head>
@@ -560,7 +649,7 @@
     <div id="drift-score"></div>
     <div id="banner"></div>
     <div id="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
-      Imagery © Esri, Maxar, Earthstar Geographics · DEM: AWS Terrain Tiles · Geocoding: Photon/Nominatim</div>
+      Imagery © Esri, Maxar, Earthstar Geographics · DEM: AWS Terrain Tiles</div>
 
     <!-- Mini-map -->
     <div id="minimap">
@@ -576,7 +665,11 @@
     <!-- Loading overlay -->
     <div id="loading-overlay">
       <div class="spinner"></div>
-      <div id="loading-text">Loading OSM data…</div>
+      <div id="loading-text">Caricamento…</div>
+      <div id="loading-actions">
+        <button id="loading-retry">Riprova</button>
+        <button id="loading-gps">📍 Usa la mia posizione</button>
+      </div>
     </div>
 
     <!-- Error toast -->
@@ -692,6 +785,14 @@
           </select>
         </div>
 
+        <div class="side-menu-divider"></div>
+        <div class="side-menu-divider"></div>
+        <button class="side-menu-btn" id="side-diag-btn"><span class="btn-icon">&#129520;</span>Diagnostica grafica</button>
+        <pre id="diag-box" hidden></pre>
+        <div class="side-menu-attrib">
+          Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+          Foto aeree © Esri, Maxar, Earthstar Geographics · Rilievo: AWS Terrain Tiles · Ricerca: Photon, Nominatim
+        </div>
       </div>
     </div>
 

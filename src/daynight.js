@@ -28,7 +28,7 @@ export class DayNightCycle {
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -1;
     this._skyGain = { value: 1 };
-    this._skyNight = { value: new THREE.Color(0x02040c) };
+    this._skyNight = { value: new THREE.Color(0x0b1838) };
     this.sky.material.onBeforeCompile = (sh) => {
       sh.uniforms.uGain = this._skyGain;
       sh.uniforms.uNightCol = this._skyNight;
@@ -124,25 +124,26 @@ export class DayNightCycle {
     this._sun.userData.dir = this._sun.position.clone().normalize();
 
     // ── Fill lights + IBL ──────────────────────────────────────────────────
-    this._scene.environmentIntensity = 0.03 + 0.85 * day * (1 - oc * 0.3);
+    this._scene.environmentIntensity = 0.12 + 0.76 * day * (1 - oc * 0.3);
     // At night the hemisphere light stands in for city lighting: sodium/LED
     // street lamps bouncing off the ground, a faint blue sky dome above.
     const night = 1 - day;
-    this._hemi.color.set(0x9db8ff).lerp(new THREE.Color(0x4a5a80), night);
-    this._hemi.groundColor.set(0x3a3428).lerp(new THREE.Color(0x6e665e), night);
-    this._hemi.intensity = 0.06 + night * 0.4 + oc * 0.4 * day;
+    // Game-style readable nights: streets stay lit, silhouettes stay visible.
+    this._hemi.color.set(0x9db8ff).lerp(new THREE.Color(0x7d8fc0), night);
+    this._hemi.groundColor.set(0x3a3428).lerp(new THREE.Color(0xb09070), night);
+    this._hemi.intensity = 0.06 + night * 1.1 + oc * 0.4 * day;
     this._ambient.intensity = 0.02;
 
     // ── Fog colour ≈ sky horizon ───────────────────────────────────────────
     const fogDay = new THREE.Color(0xbfd0e2).lerp(new THREE.Color(0xe0b088), gold * day);
-    const fog = new THREE.Color(0x0a0f1e).lerp(fogDay, day).lerp(new THREE.Color(0x9aa0a8).multiplyScalar(0.25 + 0.75 * day), oc * 0.8);
+    const fog = new THREE.Color(0x1a2440).lerp(fogDay, day).lerp(new THREE.Color(0x9aa0a8).multiplyScalar(0.25 + 0.75 * day), oc * 0.8);
     if (this._scene.fog) {
       this._scene.fog.color.copy(fog);
       this._scene.fog.density = 0.0009 + oc * 0.0035 + (1 - day) * 0.0006;
     }
     this._scene.background = fog; // visible only if the sky is hidden
 
-    this._renderer.toneMappingExposure = 0.9 + (1 - day) * 0.35;
+    this._renderer.toneMappingExposure = 0.9 + (1 - day) * 0.6;
 
     this._updateEnv();
   }

@@ -21,7 +21,8 @@ Vanilla JS ES modules + Three.js + Vite. No framework. No type system.
 src/
   main.js          ← entry: wires everything, loadArea(), streaming, settings, rAF loop
   scene.js         ← renderer (ACES, PCF soft shadows), lights, followShadow() texel-snapped
-  postfx.js        ← EffectComposer: MSAA HDR target → GTAO → UnrealBloom → OutputPass; quality presets
+  postfx.js        ← quality presets (low = direct render, no composer; medium+ = HDR target → GTAO → bloom → OutputPass),
+                     framebuffer checks, black-frame watchdog → fallback to low → safe mode
   daynight.js      ← Sky shader + PMREM IBL (scene.environment), real solar position, stars, overcast
   camera.js        ← chase/far/hood/bumper/drone modes, speed FOV, impact shake
   ui.js            ← search (Photon autocomplete + Nominatim fallback), GPS, HUD, toasts
@@ -66,6 +67,9 @@ src/
 - **Building Z**: `ShapeGeometry` roof uses `(p.x, -p.z)` shape coords + `rotateX(-π/2)` to land at `(x, height, +z)`. Using `+p.z` breaks it (z-flip bug).
 - **Merge geometries**: roads and buildings each merge into ONE `BufferGeometry` to minimise draw calls. Do not add per-object `Mesh` for static world geometry.
 - **dt cap**: render loop caps `dt = Math.min(rawDt, 0.05)` to prevent physics explosion after tab switch.
+- **Mobile**: touch devices default to the `low` preset (no EffectComposer: HalfFloat/MSAA targets go black on some mobile GPUs). Never call `renderer.setSize(w, h)` without `false`: CSS stretches the canvas over the viewport, and `fitViewport()` in main.js resizes the buffer (also polled, since mobile resize events arrive late). `html.touch` / `html.compact` classes (set inline in index.html) drive the mobile layout; settings live in the drawer `#side-menu`.
+- **Settings**: stored in localStorage with a version (`v: 2`); bump it and migrate when a default must override old saves.
+- **Diagnostics**: menu → "Diagnostica grafica" shows GPU, preset, buffer size, shader errors and fallbacks (copied to clipboard) — ask users for it when they report rendering problems.
 - **Shadow target**: `followShadow()` moves sun + target with the car every frame (±140 m frustum, texel-snapped). The sun *direction* lives in `sun.userData.dir` (set by DayNightCycle).
 
 ## Adding New Features — Patterns to Follow
