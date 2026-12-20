@@ -1,4 +1,5 @@
 import { OVERPASS_URLS } from '../constants.js';
+import { fetchVectorOSM } from './vectorTiles.js';
 
 /**
  * Overpass download with:
@@ -117,14 +118,29 @@ function hedged(query) {
 export async function fetchOSMData(lat, lng, radiusMeters) {
   const b = bboxFromCenter(lat, lng, radiusMeters);
   const r = (n) => Math.round(n * 1000) / 1000;
-  const key = `v3:${r(b.south)},${r(b.west)},${r(b.north)},${r(b.east)}`;
+  const area = `${r(b.south)},${r(b.west)},${r(b.north)},${r(b.east)}`;
+  const keyOverpass = `v3:${area}`, keyTiles = `vt1:${area}`;
 
+  // Cached data first (Overpass data is richer: trees, traffic lights, walls)
+  for (const key of [keyOverpass, keyTiles]) {
+    try {
+      const hit = await cacheGet(key);
+      if (hit && Date.now() - hit.timestamp < CACHE_TTL_MS) return hit.data;
+    } catch { /* cache is best effort */ }
+  }
+
+  // 1) Vector tiles from a CDN: fast and reliable
   try {
-    const hit = await cacheGet(key);
-    if (hit && Date.now() - hit.timestamp < CACHE_TTL_MS) return hit.data;
-  } catch { /* cache is best effort */ }
+    const data = await fetchVectorOSM(lat, lng, radiusMeters);
+    if (data.elements.length) {
+      cachePut(keyTiles, { data, timestamp: Date.now() }).catch(() => {});
+      return data;
+    }
+  } catch (e) {
+    console.warn('Vector tiles failed, falling back to Overpass:', e.message);
+  }
 
-  // Public Overpass servers are often briefly overloaded (429/504): retry rounds with backoff
+  // 2) Overpass. Public servers are often briefly overloaded (429/504): retry rounds with backoff
   const query = buildQuery(b.south, b.west, b.north, b.east);
   let data, lastErr;
   for (let round = 0; round < 3 && !data; round++) {
@@ -132,7 +148,7 @@ export async function fetchOSMData(lat, lng, radiusMeters) {
     try { data = await hedged(query); } catch (e) { lastErr = e; }
   }
   if (!data) throw lastErr;
-  cachePut(key, { data, timestamp: Date.now() }).catch(() => {});
+  cachePut(keyOverpass, { data, timestamp: Date.now() }).catch(() => {});
   return data;
 }
 

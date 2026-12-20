@@ -141,3 +141,12 @@ export const FLY_DRAG       = 2.5; // vertical drag coefficient
 // Traffic
 export const TRAFFIC_COUNT = 36;
 export const DRIVING_SIDE  = 'right'; // 'left' for UK, Japan, …
+
+// Vector tiles (OpenMapTiles schema) — primary OSM source, Overpass is the fallback
+export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
+export const VECTOR_TILE_ZOOM    = 14;
+
+// Google Photorealistic 3D Tiles (optional, user's API key)
+export const PHOTOREAL_ERROR_TARGET        = 8;   // screen-space error in px (lower = sharper, heavier)
+export const PHOTOREAL_ERROR_TARGET_MOBILE = 20;
+export const PHOTOREAL_GEOID_GUESS         = 45;  // m, geoid over the ellipsoid (refined by ray calibration)
